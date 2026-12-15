@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>クイック入力</title>
+<meta name="claude:search" content="家計簿に使ったお金をすばやく送るための入力ツール。日付・大カテゴリー・小カテゴリー・金額を選んで送信するとメインの家計簿に記録され、この画面には何も残りません。上部に今月の残金・収入・支出と累計貯蓄額が表示されます。">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#101418">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="クイック入力">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;800&family=Noto+Sans+JP:wght@400;700&display=swap">
+<style>
+:root{--bg:#f4f4f1;--card:#fff;--ink:#101418;--mut:#5d6670;--line:#dfe2e0;--acc:#ffd84a;--hd:#101418;--hdInk:#fff;--hdMut:#a9b1b8;--inc:#4cc596;--exp:#ff8a7e;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0b0e11;--card:#181d22;--ink:#eef1f3;--mut:#9aa4ad;--line:#2c343b;color-scheme:dark}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP","Hiragino Sans",system-ui,sans-serif;min-height:100vh;overflow-x:clip}
+.num{font-family:Manrope,"Noto Sans JP",sans-serif;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{position:sticky;top:0;z-index:5;background:var(--hd);color:var(--hdInk);padding:calc(10px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 16px max(16px,env(safe-area-inset-left))}
+.in{max-width:560px;margin:auto}
+.top{display:flex;align-items:center;gap:8px}
+.top .lbl{font-size:13px;color:var(--hdMut);font-weight:700;flex:1}
+.hb{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;border-radius:999px;border:1.5px solid #3a434b;background:transparent;color:var(--hdInk);font-weight:700;font-size:13px;text-decoration:none;cursor:pointer}
+.hb.y{background:var(--acc);border-color:var(--acc);color:#101418}
+.hb svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.bal{font-weight:800;font-size:clamp(40px,12vw,56px);line-height:1.05;margin:6px 0 12px;color:var(--acc)}
+.bal.neg{color:var(--exp)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stats div{background:#1c2228;border-radius:12px;padding:8px 10px}
+.stats small{display:block;font-size:12px;color:var(--hdMut);font-weight:700}
+.stats b{font-size:clamp(14px,4.2vw,18px);font-weight:800;white-space:nowrap}
+</style>
+<header>
+  <div class="in">
+    <div class="top">
+      <span class="lbl" id="mLbl">今月の残金</span>
+      <button class="hb" id="bInstall" hidden><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 7v8M8.5 11.5L12 15l3.5-3.5"/></svg>インストール</button>
+      <a class="hb y" href="https://mkms0822-ops.github.io/Money-Management-tool/"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></svg>メインへ</a>
+    </div>
+    <div class="bal num" id="vBal">—</div>
+    <div class="stats">
+      <div><small>今月の収入</small><b class="num" id="vInc">—</b></div>
+      <div><small>今月の支出</small><b class="num" id="vExp">—</b></div>
+      <div><small>累計貯蓄額</small><b class="num" id="vSav">—</b></div>
+    </div>
+  </div>
+</header>
+
+<style>
+main{max-width:560px;margin:auto;padding:18px max(16px,env(safe-area-inset-right)) calc(32px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+form[hidden],.hb[hidden]{display:none!important}
+form{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;display:grid;gap:14px}
+label{font-weight:700;font-size:14px;display:block;margin-bottom:6px}
+input,select{width:100%;min-height:52px;border:1.5px solid var(--line);border-radius:12px;padding:8px 14px;background:var(--card);font-size:17px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.amt{position:relative}
+.amt span{position:absolute;left:16px;top:50%;transform:translateY(-50%);font-weight:800;font-size:24px;color:var(--mut)}
+.amt input{font-family:Manrope,sans-serif;font-weight:800;font-size:32px;min-height:68px;padding-left:44px}
+.send{min-height:60px;border:0;border-radius:14px;background:var(--ink);color:var(--bg);font-weight:800;font-size:18px;cursor:pointer}
+.send:disabled{opacity:.5}
+.msg{min-height:1.6em;font-weight:700;text-align:center}
+.msg.ok{color:#13805a}.msg.err{color:#c8372d}
+@media(prefers-color-scheme:dark){.msg.ok{color:var(--inc)}.msg.err{color:var(--exp)}}
+@media(max-width:360px){.two{grid-template-columns:1fr}}
+</style>
+<main>
+  <form id="f" autocomplete="off" hidden>
+    <div><label for="d">日付</label><input id="d" type="date" required></div>
+    <div class="two">
+      <div><label for="c">大カテゴリー</label><select id="c" required></select></div>
+      <div><label for="s">小カテゴリー</label><select id="s"></select></div>
+    </div>
+    <div><label for="a">使った金額</label><div class="amt"><span>¥</span><input id="a" inputmode="numeric" pattern="[0-9,０-９]*" placeholder="0" required></div></div>
+    <button class="send" id="go" type="submit">送信する</button>
+    <div class="msg" id="msg" role="status"></div>
+  </form>
+  <form id="k" hidden>
+    <div><label for="key">APIキー（Code.gs に書いた合言葉）</label><input id="key" type="password" required autocomplete="off"></div>
+    <button class="send" type="submit">接続する</button>
+    <div class="msg" id="kmsg" role="status"></div>
+  </form>
+</main>
+
+<script>
+{
+const GAS_DEFAULT='https://script.google.com/macros/s/AKfycby7yxoG8WI1AxVQ63cFphWl6z8g6nGxI2on2oZths2Xu9pfKCIE32oEhcOIe-wmUnk43w/exec';
+const $=s=>document.querySelector(s);
+const pad=n=>String(n).padStart(2,'0');
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const yen=n=>(n<0?'−':'')+'¥'+Math.abs(Math.round(n)).toLocaleString('ja-JP');
+const opt=(v,t)=>{const o=document.createElement('option');o.value=v;o.textContent=t??v;return o};
+// 保存するのは接続設定（URLとAPIキー）だけ。入力した内容は保存しません。
+const conf=()=>{let p={};try{p=JSON.parse(localStorage.getItem('kk_prefs')||'{}')}catch(e){}let q={};try{q=JSON.parse(localStorage.getItem('kq_conf')||'{}')}catch(e){}
+  return {url:q.url||p.gasUrl||GAS_DEFAULT,key:q.key||p.gasKey||''}};
+const setKey=k=>{try{localStorage.setItem('kq_conf',JSON.stringify({url:conf().url,key:k}))}catch(e){}};
+let cats=[];
+
+async function api(tool,body){
+  const c=conf();let r;
+  try{r=await fetch(c.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({key:c.key,tool},body||{})),redirect:'follow'})}
+  catch(e){throw new Error(navigator.onLine?'家計簿につながりません。少し待ってからもう一度お試しください':'インターネットにつながっていません')}
+  let j;try{j=await r.json()}catch(e){throw new Error('応答を読めません。GASのデプロイ（アクセス：全員）を確認してください')}
+  if(j.error)throw new Error(j.error);return j}
+
+function showSummary(s){if(!s)return;const [y,m]=s.month.split('-');$('#mLbl').textContent=Number(m)+'月の残金';
+  $('#vBal').textContent=yen(s.balance);$('#vBal').classList.toggle('neg',s.balance<0);
+  $('#vInc').textContent=yen(s.income);$('#vExp').textContent=yen(s.expense);$('#vSav').textContent=yen(s.savings)}
+function fillCats(){const c=$('#c');c.replaceChildren(opt('','選んでください'));[...new Set(cats.filter(x=>x[0]==='支出').map(x=>x[1]))].forEach(n=>c.append(opt(n)));fillSubs()}
+function fillSubs(){const s=$('#s');s.replaceChildren(opt('','（なし）'));cats.filter(x=>x[0]==='支出'&&x[1]===$('#c').value&&x[2]).forEach(x=>s.append(opt(x[2])))}
+function reset(){$('#f').reset();$('#d').value=today();fillCats()}
+
+async function start(){
+  if(!conf().key){$('#f').hidden=true;$('#k').hidden=false;return}
+  try{const j=await api('quick_init');cats=j.cats||[];showSummary(j.summary);$('#k').hidden=true;$('#f').hidden=false;reset()}
+  catch(e){if(/APIキー/.test(e.message)){$('#f').hidden=true;$('#k').hidden=false;$('#kmsg').className='msg err';$('#kmsg').textContent=e.message;return}
+    $('#f').hidden=false;$('#msg').className='msg err';$('#msg').textContent=e.message;reset()}}
+
+$('#c').addEventListener('change',fillSubs);
+$('#f').addEventListener('submit',async e=>{e.preventDefault();
+  const amt=Number($('#a').value.replace(/[０-９]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-65248)).replace(/[^\d]/g,''));
+  const msg=$('#msg');msg.className='msg';
+  if(!$('#c').value){msg.className='msg err';msg.textContent='大カテゴリーを選んでください';return}
+  if(!amt){msg.className='msg err';msg.textContent='金額を入力してください';$('#a').focus();return}
+  const go=$('#go');go.disabled=true;go.textContent='送信中…';
+  try{const j=await api('quick_add',{date:$('#d').value||today(),cat:$('#c').value,sub:$('#s').value,amt,type:'支出'});
+    showSummary(j.summary);msg.className='msg ok';msg.textContent=`${$('#c').value} ${yen(amt)} を送信しました`;reset()}
+  catch(err){msg.className='msg err';msg.textContent='送信できませんでした：'+err.message}
+  finally{go.disabled=false;go.textContent='送信する'}});
+$('#k').addEventListener('submit',e=>{e.preventDefault();const k=$('#key').value.trim();if(!k)return;setKey(k);$('#key').value='';$('#kmsg').textContent='';start()});
+addEventListener('pageshow',e=>{if(e.persisted)start()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!$('#f').hidden&&conf().key)api('summary').then(j=>showSummary(j.summary)).catch(()=>{})});
+
+/* インストール */
+let deferred=null;const ib=$('#bInstall');
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const ios=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+if(!standalone())ib.hidden=false;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;ib.hidden=false});
+addEventListener('appinstalled',()=>{ib.hidden=true;deferred=null});
+ib.addEventListener('click',async()=>{
+  if(deferred){deferred.prompt();const r=await deferred.userChoice.catch(()=>null);deferred=null;if(r&&r.outcome==='accepted')ib.hidden=true;return}
+  const m=$('#k').hidden?$('#msg'):$('#kmsg');m.className='msg';
+  m.textContent=ios?'Safari の共有ボタン（□に↑）→「ホーム画面に追加」で追加できます':'ブラウザのメニュー（︙）→「アプリをインストール」または「ホーム画面に追加」で追加できます'});
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+start();
+}
+</script>
+</body>
+</html>
