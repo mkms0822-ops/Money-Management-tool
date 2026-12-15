@@ -398,8 +398,10 @@ function ntfyDlg(){const topic=NT.topic||('wagaya-'+Math.random().toString(36).s
   <details><summary style="font-weight:700;cursor:pointer">詳しい設定</summary><div class="fg f" style="margin-top:10px">
    <div><label for="nS">サーバー</label><input id="nS" value="${esc(server)}"></div>
    <div><label for="nD">毎朝の「今日の予定」通知</label><select id="nD"><option value="">送らない</option>${['06:00','06:30','07:00','07:30','08:00','09:00'].map(t=>`<option ${NT.digest===t?'selected':''}>${t}</option>`).join('')}</select></div>
+   <label class="chk full"><input type="checkbox" id="nMail" ${NT.mailFallback?'checked':''}> ntfyで送れないときはメールで知らせる（GASの持ち主のGmail宛）</label>
+   <div class="full"><button type="button" class="btn ghost sm" id="nMailT">メールでテスト</button></div>
    <div class="full"><label for="nK">アクセストークン（任意・ntfy.sh のアカウントで発行した tk_…）</label><input id="nK" type="password" autocomplete="off" placeholder="${NT.tokenSet?'登録済み（変更するときだけ入力）':'未設定'}"></div></div>
-   <p class="note">②だけ届かないときは、Googleのサーバーが ntfy.sh の回数制限に当たっていることがあります。ntfy.sh で無料アカウントを作り、アクセストークンを入れると解消します。</p></details>
+   <p class="note">②が429（回数制限）になるのは、GoogleのサーバーのIPアドレスを多くの人で共有しているためです。GASは失敗しても間をあけて自動で再送し、それでも送れない通知は次の確認時（5分後）にもう一度送ります。確実に受け取りたいときは「メールで知らせる」をオンにしてください。</p></details>
   <div class="foot"><button class="btn acc" value="save">保存</button><button class="btn ghost" value="cancel" formnovalidate>閉じる</button></div>`,
   async()=>{try{await saveNtfy();toast('通知の設定を保存しました')}catch(err){toast(err.message);return false}},
   ()=>{const val=()=>({t:$('#nT').value.trim(),s:($('#nS').value.trim()||'https://ntfy.sh').replace(/\/$/,'')});
@@ -410,11 +412,12 @@ function ntfyDlg(){const topic=NT.topic||('wagaya-'+Math.random().toString(36).s
      res('送信中…');try{const r=await fetch(v.s,{method:'POST',body:JSON.stringify({topic:v.t,title:'テスト通知（直接）',message:'この通知が届けば、スマホの購読は正しく設定できています',tags:['iphone']})});
        if(r.ok)res('① 送信しました。数秒以内にスマホに届けば、購読は正常です。\n届かない場合：ntfyアプリで購読しているトピック名「'+v.t+'」とサーバー（'+v.s.replace(/^https?:\/\//,'')+'）が一致しているか、スマホの通知設定で ntfy が許可されているか確認してください。',true);
        else res('① ntfyへの送信に失敗しました（'+r.status+'）。'+(r.status===429?'回数制限です。少し時間をおいてください。':''),false)}catch(e){res('① ntfyに接続できません：'+e.message,false)}};
-   $('#nTest').onclick=async()=>{res('保存して GAS から送信中…');try{await saveNtfy();const r=await api('ntfy_test');res('② GASから送信しました（ntfyの応答 '+(r.code||'OK')+'）。\n①は届くのに②が届かない場合は、トピック名が保存されているか確認してください。',true)}catch(e){res('② 失敗：'+gasMsg(e.message),false)}}})}
-async function saveNtfy(){const t=$('#nT').value.trim(),s=($('#nS').value.trim()||'https://ntfy.sh').replace(/\/$/,''),dg=$('#nD').value,k=$('#nK').value.trim();
+   $('#nMailT').onclick=async()=>{res('メールを送信中…');try{const r=await api('mail_test');res('メールを送りました：'+(r.to||''),true)}catch(e){res('メール：'+gasMsg(e.message),false)}};
+   $('#nTest').onclick=async()=>{res('保存して GAS から送信中…');try{await saveNtfy();const r=await api('ntfy_test');res('② GASから送信しました（'+(r.attempts>1?r.attempts+'回目で成功':'1回目で成功')+'）。\n①は届くのに②が届かない場合は、トピック名が保存されているか確認してください。',true)}catch(e){res('② 失敗：'+gasMsg(e.message)+(/429|回数制限/.test(e.message)?'\n→ 4回まで再送しても制限中でした。予定の通知は次の確認時にも再送されます。確実に受け取るには「詳しい設定」で「メールで知らせる」をオンにしてください。':''),false)}}})}
+async function saveNtfy(){const t=$('#nT').value.trim(),s=($('#nS').value.trim()||'https://ntfy.sh').replace(/\/$/,''),dg=$('#nD').value,k=$('#nK').value.trim(),ml=$('#nMail').checked?'1':'';
   if(!/^[A-Za-z0-9_\-]{6,64}$/.test(t))throw new Error('トピック名は英数字・-・_ で6文字以上にしてください');
-  try{await api('kv_set',{k:'ntfyTopic',v:t});await api('kv_set',{k:'ntfyServer',v:s});await api('kv_set',{k:'ntfyDigest',v:dg});if(k)await api('kv_set',{k:'ntfyToken',v:k})}catch(e){throw new Error(gasMsg(e.message))}
-  NT.topic=t;NT.server=s;NT.digest=dg;if(k)NT.tokenSet=true}
+  try{await api('kv_set',{k:'ntfyTopic',v:t});await api('kv_set',{k:'ntfyServer',v:s});await api('kv_set',{k:'ntfyDigest',v:dg});await api('kv_set',{k:'mailFallback',v:ml});if(k)await api('kv_set',{k:'ntfyToken',v:k})}catch(e){throw new Error(gasMsg(e.message))}
+  NT.topic=t;NT.server=s;NT.digest=dg;NT.mailFallback=!!ml;if(k)NT.tokenSet=true}
 
 /* ---------- 認証・キー ---------- */
 function askKey(){openDlg(`<h3>家計簿との接続</h3><p style="margin:0">Code.gs に書いた APIキー（合言葉）を入力してください。メインの家計簿と同じものです。</p><div class="f"><label for="kK">APIキー</label><input id="kK" type="password" required autocomplete="off"></div><div class="foot"><button class="btn acc" value="ok">接続する</button><button class="btn ghost" value="cancel" formnovalidate>あとで</button></div>`,
