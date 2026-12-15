@@ -256,7 +256,7 @@ async function api(tool,body){const c=conf();if(!c.key)throw new Error('NOKEY');
   try{r=await fetch(c.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({key:c.key,tool},body||{})),redirect:'follow'})}catch(e){throw new Error(navigator.onLine?'家計簿のGASにつながりません':'インターネットにつながっていません')}
   let j;try{j=await r.json()}catch(e){throw new Error('GASの応答を読めません。Code.gs を更新して再デプロイしたか確認してください')}
   if(j.error)throw new Error(j.error);return j}
-const COLS=['id','title','sd','st','ed','et','allday','place','rule','until','memo','color','members','remind','ex','ts'];
+const COLS=['id','title','sd','st','ed','et','allday','place','rule','until','memo','color','members','remind','ex','ts','photo'];
 const normD=v=>{const m=String(v||'').match(/(\d{4})\D(\d{1,2})\D(\d{1,2})/);return m?m[1]+'-'+pad(m[2])+'-'+pad(m[3]):''};
 const normT=v=>{const m=String(v||'').match(/(\d{1,2}):(\d{2})/);return m?pad(m[1])+':'+m[2]:''};
 function toEv(r){const o={};COLS.forEach((c,i)=>o[c]=r[i]??'');o.sd=normD(o.sd);o.ed=normD(o.ed);o.until=normD(o.until);o.st=normT(o.st);o.et=normT(o.et);o.allday=/^(true|1|はい)$/i.test(String(o.allday));o.rule=o.rule||'none';return o}
@@ -326,10 +326,18 @@ function form(e,d,scopeOne){
    <div class="full"><span class="lab">色</span><div class="sw" id="fC">${['',...COLORS].map(c=>`<button type="button" data-c="${c}" aria-pressed="${(v.color||'')===c}" style="background:${c||'conic-gradient(#ff7a59,#2f6fde,#13a36e,#ff7a59)'}" aria-label="${c||'家族の色'}"></button>`).join('')}</div></div>
    <div class="full"><span class="lab">メール通知</span><div class="row">${REMINDS.map(([m,l])=>`<label class="chip" style="cursor:pointer"><input type="checkbox" name="rem" value="${m}" ${rem.includes(String(m))?'checked':''}> ${l}</label>`).join('')}</div>${NF.off?'<p class="note" style="margin:6px 0 0">メール通知は一時停止中です（ヘッダーの「通知」で再開できます）。</p>':''}</div>
    <div class="full"><label for="fM">メモ</label><textarea id="fM" maxlength="500">${esc(v.memo)}</textarea></div>
+   <div class="full"><span class="lab">写真（チラシ・案内状など）</span><div id="fPh">${photoThumb(v.photo)}</div><div class="row" style="margin-top:6px"><label class="btn ghost sm" style="cursor:pointer"><input type="file" accept="image/*" capture="environment" id="fCam" hidden>📷 撮影</label><label class="btn ghost sm" style="cursor:pointer"><input type="file" accept="image/*" id="fPick" hidden>🖼 選ぶ</label><button type="button" class="btn ghost sm" id="fPhDel" ${v.photo?'':'hidden'}>写真を外す</button></div></div>
   </div>
   <div class="foot"><button class="btn acc" value="ok">保存する</button><button class="btn ghost" value="cancel" formnovalidate>閉じる</button></div>`}
+const driveId=u=>(String(u||'').match(/drive\.google\.com\/file\/d\/([\w-]+)/)||[])[1];
+function photoThumb(u,data){const id=driveId(u);if(data)return `<img src="${data}" alt="登録する写真" style="max-width:100%;max-height:240px;border-radius:12px;display:block">`;
+  return id?`<a href="${esc(u)}" target="_blank" rel="noopener"><img src="https://drive.google.com/thumbnail?id=${esc(id)}&sz=w1000" alt="予定の写真" style="max-width:100%;max-height:280px;border-radius:12px;display:block;background:var(--soft)" onerror="this.replaceWith(document.createTextNode('📷 写真を開く'))"></a>`:''}
+async function shrink(file){const url=URL.createObjectURL(file);const img=await new Promise((ok,ng)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ng(new Error('この写真は読み込めません'));i.src=url});
+  const k=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));const cv=document.createElement('canvas');cv.width=Math.round(img.naturalWidth*k);cv.height=Math.round(img.naturalHeight*k);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);URL.revokeObjectURL(url);return cv.toDataURL('image/jpeg',0.82)}
 function wireForm(e){
-  let color=e.color||'';
+  let color=e.color||'';let photo=e.photo||'',newPhoto=null;
+  const pick=async ev=>{const f=ev.target.files[0];if(!f)return;try{const d=await shrink(f);newPhoto={data:d.split(',')[1],mime:'image/jpeg',name:'schedule_'+Date.now()+'.jpg'};$('#fPh').innerHTML=photoThumb('',d);$('#fPhDel').hidden=false}catch(err){toast(err.message)}};
+  $('#fCam').onchange=pick;$('#fPick').onchange=pick;$('#fPhDel').onclick=()=>{photo='';newPhoto=null;$('#fPh').innerHTML='';$('#fPhDel').hidden=true};
   const tm=()=>document.querySelectorAll('.tm').forEach(x=>x.style.visibility=$('#fAll').checked?'hidden':'visible');tm();
   $('#fAll').onchange=tm;
   $('#fSd').onchange=()=>{if(!$('#fEd').value||$('#fEd').value<$('#fSd').value)$('#fEd').value=$('#fSd').value};
@@ -342,10 +350,10 @@ function wireForm(e){
   return ()=>{const allday=$('#fAll').checked;const sd=$('#fSd').value;let ed=$('#fEd').value||sd;if(ed<sd)ed=sd;
     const rule=$('#fR')?$('#fR').value:'none';
     return {title:$('#fT').value.trim(),allday,sd,ed:ed===sd?'':ed,st:allday?'':$('#fSt').value,et:allday?'':$('#fEt').value,place:$('#fP').value.trim(),rule,until:rule!=='none'&&$('#fUm')&&$('#fUm').value==='date'?$('#fU').value:'',memo:$('#fM').value.trim(),color,
-      members:[...document.querySelectorAll('[name=mem]:checked')].map(x=>x.value).join(','),remind:[...document.querySelectorAll('[name=rem]:checked')].map(x=>x.value).join(',')}}}
+      members:[...document.querySelectorAll('[name=mem]:checked')].map(x=>x.value).join(','),remind:[...document.querySelectorAll('[name=rem]:checked')].map(x=>x.value).join(','),photo,newPhoto}}}
 function openForm(e={},d,scopeOne){let read;
   openDlg(form(e,d,scopeOne),async()=>{const v=read();if(!v.title){toast('タイトルを入力してください');return false}
-    try{if(scopeOne){await api('ev_exclude',{id:e.id,date:d});e.ex=(e.ex?e.ex+',':'')+d;const n={...v,id:uid(),ex:'',ts:new Date().toLocaleString('ja-JP')};await api('ev_save',{row:toRow(n)});EV.push(n)}
+    try{if(v.newPhoto){toast('写真を送信中…');const p=await api('photo_upload',v.newPhoto);v.photo=p.url}delete v.newPhoto;if(scopeOne){await api('ev_exclude',{id:e.id,date:d});e.ex=(e.ex?e.ex+',':'')+d;const n={...v,id:uid(),ex:'',ts:new Date().toLocaleString('ja-JP')};await api('ev_save',{row:toRow(n)});EV.push(n)}
       else if(e.id){const n={...e,...v};await api('ev_save',{row:toRow(n)});Object.assign(e,n)}
       else{const n={...v,id:uid(),ex:'',ts:new Date().toLocaleString('ja-JP')};await api('ev_save',{row:toRow(n)});EV.push(n);S.sel=n.sd}
       toast('保存しました');render()}catch(err){toast('保存できませんでした：'+err.message);return false}},()=>{read=wireForm(e)})}
@@ -374,6 +382,7 @@ function detail(id,d){const e=EV.find(x=>x.id===id);if(!e){toast('予定が見�
   ${mem.length?`${ic('<circle cx="9" cy="8" r="3.5"/><path d="M2 21a7 7 0 0114 0M16 4a3.5 3.5 0 010 7M22 21a7 7 0 00-4-6.3"/>')}<div>${mem.map(f=>`<span class="chip" style="min-height:30px"><i style="background:${esc(f.color)}"></i>${esc(f.name)}</span>`).join(' ')}</div>`:''}
   ${rem.length?`${ic('<path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>')}<div>${esc(rem.join('、'))}<br><span class="note">メールでお知らせします</span></div>`:''}
   ${e.memo?`${ic('<path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/>')}<div style="white-space:pre-wrap">${esc(e.memo)}</div>`:''}</div>
+  ${driveId(e.photo)?photoThumb(e.photo):''}
   ${e.place?`<iframe class="map" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="地図" src="https://maps.google.com/maps?q=${mapQ(e.place)}&z=15&output=embed"></iframe>`:''}
   <div class="row"><button type="button" class="btn acc" id="dE">編集</button>${e.rule!=='none'?'<button type="button" class="btn ghost" id="dE1">この回だけ変更</button>':''}<button type="button" class="btn ghost" id="dS">共有</button><button type="button" class="btn ghost" id="dL">リンクをコピー</button><button type="button" class="btn danger" id="dD">削除</button></div>
   <div class="foot"><button class="btn" value="cancel">閉じる</button></div>`,null,()=>{

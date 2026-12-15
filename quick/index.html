@@ -76,16 +76,57 @@ input,select{width:100%;min-height:52px;border:1.5px solid var(--line);border-ra
 .msg.ok{color:#13805a}.msg.err{color:#c8372d}
 @media(prefers-color-scheme:dark){.msg.ok{color:var(--inc)}.msg.err{color:var(--exp)}}
 @media(max-width:360px){.two{grid-template-columns:1fr}}
+#money,#sched{display:grid;gap:14px}
+#money[hidden],#sched[hidden]{display:none}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:2px solid var(--ink);border-radius:14px;overflow:hidden}
+.seg button{border:0;background:transparent;min-height:46px;font-weight:800;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seg.big button{min-height:52px;font-size:15px}
+.seg.big button[aria-pressed=true]{background:var(--acc);color:#101418}
+.seg [data-ty="収入"][aria-pressed=true]{background:#13805a;color:#fff}
+.photo{border:2px dashed var(--line);border-radius:14px;padding:12px;position:relative}
+.lab2{font-weight:700;font-size:14px;display:block;margin-bottom:8px}
+.prow{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pbtn{display:flex;align-items:center;justify-content:center;min-height:50px;border-radius:12px;background:var(--bg);font-weight:700;cursor:pointer;margin:0}
+#pImg{display:block;width:100%;max-height:320px;object-fit:contain;border-radius:10px;background:#000}
+.pdel{position:absolute;top:18px;right:18px;width:40px;height:40px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:22px;cursor:pointer}
+#pInfo{display:block;margin-top:6px;color:var(--mut);font-size:13px}
+#cN,#sN{margin-top:8px}
 </style>
 <main>
   <form id="f" autocomplete="off" hidden>
-    <div><label for="d">日付</label><input id="d" type="date" required></div>
-    <div class="two">
-      <div><label for="c">大カテゴリー</label><select id="c" required></select></div>
-      <div><label for="s">小カテゴリー</label><select id="s"></select></div>
+    <span class="lab2" style="margin-bottom:-6px">登録先</span>
+    <div class="seg big" role="group" aria-label="登録先">
+      <button type="button" data-dest="money" aria-pressed="true">🧾 レシート・収支</button>
+      <button type="button" data-dest="sched" aria-pressed="false">📅 スケジュール</button>
     </div>
-    <div><label for="a">使った金額</label><div class="amt"><span>¥</span><input id="a" inputmode="numeric" pattern="[0-9,０-９]*" placeholder="0" required></div></div>
-    <button class="send" id="go" type="submit">送信する</button>
+
+    <div class="photo" id="pBox">
+      <div id="pEmpty"><span class="lab2">写真（任意）</span><div class="prow"><label class="pbtn"><input type="file" accept="image/*" capture="environment" id="pCam" hidden>📷 撮影する</label><label class="pbtn"><input type="file" accept="image/*" id="pPick" hidden>🖼 写真を選ぶ</label></div></div>
+      <div id="pFull" hidden><img id="pImg" alt="登録する写真"><button type="button" class="pdel" id="pDel" aria-label="写真を外す">×</button><small id="pInfo"></small></div>
+    </div>
+
+    <div id="money">
+      <div class="seg" role="group" aria-label="種別"><button type="button" data-ty="支出" aria-pressed="true">支出</button><button type="button" data-ty="収入" aria-pressed="false">収入</button></div>
+      <div><label for="d">日付</label><input id="d" type="date"></div>
+      <div class="two">
+        <div><label for="c">大カテゴリー</label><select id="c"></select><input id="cN" placeholder="新しい大カテゴリー" maxlength="20" hidden></div>
+        <div><label for="s">小カテゴリー</label><select id="s"></select><input id="sN" placeholder="新しい小カテゴリー" maxlength="20" hidden></div>
+      </div>
+      <div><label for="a" id="aLbl">使った金額</label><div class="amt"><span>¥</span><input id="a" inputmode="numeric" placeholder="0"></div></div>
+    </div>
+
+    <div id="sched" hidden>
+      <div><label for="eT">予定のタイトル</label><input id="eT" maxlength="60" placeholder="例：歯医者、町内会の集まり"></div>
+      <div class="two">
+        <div><label for="eD">日付</label><input id="eD" type="date"></div>
+        <div><label for="eS">開始時刻（空欄で終日）</label><input id="eS" type="time"></div>
+      </div>
+      <div><label for="eP">場所（任意）</label><input id="eP" maxlength="120" placeholder="住所・施設名"></div>
+      <div><label for="eR">メール通知</label><select id="eR"><option value="">通知しない</option><option value="0">開始時刻</option><option value="30" selected>30分前</option><option value="60">1時間前</option><option value="1440">前日</option></select></div>
+    </div>
+
+    <button class="send" id="go" type="submit">レシート・収支に登録する</button>
     <div class="msg" id="msg" role="status"></div>
   </form>
   <form id="k" hidden>
@@ -107,21 +148,36 @@ const opt=(v,t)=>{const o=document.createElement('option');o.value=v;o.textConte
 const conf=()=>{let p={};try{p=JSON.parse(localStorage.getItem('kk_prefs')||'{}')}catch(e){}let q={};try{q=JSON.parse(localStorage.getItem('kq_conf')||'{}')}catch(e){}
   return {url:q.url||p.gasUrl||GAS_DEFAULT,key:q.key||p.gasKey||''}};
 const setKey=k=>{try{localStorage.setItem('kq_conf',JSON.stringify({url:conf().url,key:k}))}catch(e){}};
-let cats=[];
+let cats=[],dest='money',type='支出',photo=null;
 
 async function api(tool,body){
   const c=conf();let r;
   try{r=await fetch(c.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({key:c.key,tool},body||{})),redirect:'follow'})}
   catch(e){throw new Error(navigator.onLine?'家計簿につながりません。少し待ってからもう一度お試しください':'インターネットにつながっていません')}
   let j;try{j=await r.json()}catch(e){throw new Error('応答を読めません。GASのデプロイ（アクセス：全員）を確認してください')}
-  if(j.error)throw new Error(j.error);return j}
+  if(j.error)throw new Error(/範囲の形式|不明な操作/.test(j.error)?'GASのコードが古いままです。Code.gs を更新して新バージョンでデプロイしてください':j.error);return j}
 
-function showSummary(s){if(!s)return;const [y,m]=s.month.split('-');$('#mLbl').textContent=Number(m)+'月の残金';
+function showSummary(s){if(!s)return;const m=s.month.split('-')[1];$('#mLbl').textContent=Number(m)+'月の残金';
   $('#vBal').textContent=yen(s.balance);$('#vBal').classList.toggle('neg',s.balance<0);
   $('#vInc').textContent=yen(s.income);$('#vExp').textContent=yen(s.expense);$('#vSav').textContent=yen(s.savings)}
-function fillCats(){const c=$('#c');c.replaceChildren(opt('','選んでください'));[...new Set(cats.filter(x=>x[0]==='支出').map(x=>x[1]))].forEach(n=>c.append(opt(n)));fillSubs()}
-function fillSubs(){const s=$('#s');s.replaceChildren(opt('','（なし）'));cats.filter(x=>x[0]==='支出'&&x[1]===$('#c').value&&x[2]).forEach(x=>s.append(opt(x[2])))}
-function reset(){$('#f').reset();$('#d').value=today();fillCats()}
+const NEW='__new';
+function fillCats(){const c=$('#c');c.replaceChildren(opt('','選んでください'));[...new Set(cats.filter(x=>x[0]===type).map(x=>x[1]))].forEach(n=>c.append(opt(n)));c.append(opt(NEW,'＋ 新しく入力…'));$('#cN').hidden=true;$('#cN').value='';fillSubs()}
+function fillSubs(){const s=$('#s');s.replaceChildren(opt('','（なし）'));cats.filter(x=>x[0]===type&&x[1]===$('#c').value&&x[2]).forEach(x=>s.append(opt(x[2])));s.append(opt(NEW,'＋ 新しく入力…'));$('#sN').hidden=true;$('#sN').value=''}
+function setDest(d){dest=d;document.querySelectorAll('[data-dest]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.dest===d));$('#money').hidden=d!=='money';$('#sched').hidden=d!=='sched';
+  $('#go').textContent=d==='money'?'レシート・収支に登録する':'スケジュールに登録する';$('#msg').textContent=''}
+function setType(t){type=t;document.querySelectorAll('[data-ty]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ty===t));$('#aLbl').textContent=t==='収入'?'入ったお金':'使った金額';fillCats()}
+function clearPhoto(){photo=null;$('#pImg').removeAttribute('src');$('#pFull').hidden=true;$('#pEmpty').hidden=false;$('#pCam').value='';$('#pPick').value=''}
+function reset(){$('#d').value=today();$('#eD').value=today();['#a','#eT','#eS','#eP'].forEach(x=>$(x).value='');$('#eR').value='30';setType(type);clearPhoto()}
+
+/* 写真：端末内で縮小（長辺1600px・JPEG）してから送る。端末には保存しない */
+async function loadPhoto(file){if(!file)return;if(!/^image\//.test(file.type||'image/')){$('#msg').className='msg err';$('#msg').textContent='画像ファイルを選んでください';return}
+  $('#msg').className='msg';$('#msg').textContent='写真を準備しています…';
+  try{const url=URL.createObjectURL(file);const img=await new Promise((ok,ng)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ng(new Error('この写真は読み込めません'));i.src=url});
+    const k=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));const cv=document.createElement('canvas');cv.width=Math.round(img.naturalWidth*k);cv.height=Math.round(img.naturalHeight*k);
+    cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);URL.revokeObjectURL(url);const data=cv.toDataURL('image/jpeg',0.82);
+    photo={data:data.split(',')[1],mime:'image/jpeg',name:(dest==='money'?'receipt_':'schedule_')+new Date().toISOString().replace(/\D/g,'').slice(0,14)+'.jpg'};
+    $('#pImg').src=data;$('#pInfo').textContent=`${cv.width}×${cv.height}・約${Math.round(photo.data.length*0.75/1024)}KB（登録するとGoogleドライブに保存されます）`;$('#pEmpty').hidden=true;$('#pFull').hidden=false;$('#msg').textContent=''}
+  catch(e){$('#msg').className='msg err';$('#msg').textContent=e.message}}
 
 async function start(){
   if(!conf().key){$('#f').hidden=true;$('#k').hidden=false;return}
@@ -129,17 +185,29 @@ async function start(){
   catch(e){if(/APIキー/.test(e.message)){$('#f').hidden=true;$('#k').hidden=false;$('#kmsg').className='msg err';$('#kmsg').textContent=e.message;return}
     $('#f').hidden=false;$('#msg').className='msg err';$('#msg').textContent=e.message;reset()}}
 
-$('#c').addEventListener('change',fillSubs);
-$('#f').addEventListener('submit',async e=>{e.preventDefault();
-  const amt=Number($('#a').value.replace(/[０-９]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-65248)).replace(/[^\d]/g,''));
-  const msg=$('#msg');msg.className='msg';
-  if(!$('#c').value){msg.className='msg err';msg.textContent='大カテゴリーを選んでください';return}
-  if(!amt){msg.className='msg err';msg.textContent='金額を入力してください';$('#a').focus();return}
-  const go=$('#go');go.disabled=true;go.textContent='送信中…';
-  try{const j=await api('quick_add',{date:$('#d').value||today(),cat:$('#c').value,sub:$('#s').value,amt,type:'支出'});
-    showSummary(j.summary);msg.className='msg ok';msg.textContent=`${$('#c').value} ${yen(amt)} を送信しました`;reset()}
-  catch(err){msg.className='msg err';msg.textContent='送信できませんでした：'+err.message}
-  finally{go.disabled=false;go.textContent='送信する'}});
+document.querySelectorAll('[data-dest]').forEach(b=>b.onclick=()=>setDest(b.dataset.dest));
+document.querySelectorAll('[data-ty]').forEach(b=>b.onclick=()=>setType(b.dataset.ty));
+$('#c').addEventListener('change',()=>{fillSubs();const n=$('#c').value===NEW;$('#cN').hidden=!n;if(n)$('#cN').focus()});
+$('#s').addEventListener('change',()=>{const n=$('#s').value===NEW;$('#sN').hidden=!n;if(n)$('#sN').focus()});
+$('#pCam').onchange=e=>loadPhoto(e.target.files[0]);$('#pPick').onchange=e=>loadPhoto(e.target.files[0]);$('#pDel').onclick=clearPhoto;
+$('#f').addEventListener('submit',async e=>{e.preventDefault();const msg=$('#msg');msg.className='msg';let body,tool,label;
+  if(dest==='money'){
+    const cat=$('#c').value===NEW?$('#cN').value.trim():$('#c').value;const sub=$('#s').value===NEW?$('#sN').value.trim():$('#s').value;
+    const amt=Number($('#a').value.replace(/[０-９]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-65248)).replace(/[^\d]/g,''));
+    if(!cat){msg.className='msg err';msg.textContent='大カテゴリーを選ぶか入力してください';return}
+    if(!amt){msg.className='msg err';msg.textContent='金額を入力してください';$('#a').focus();return}
+    tool='quick_add';body={date:$('#d').value||today(),cat,sub,amt,type};label=`${type} ${cat}${sub?'／'+sub:''} ${yen(amt)}`;
+  }else{
+    const title=$('#eT').value.trim();if(!title){msg.className='msg err';msg.textContent='予定のタイトルを入力してください';$('#eT').focus();return}
+    tool='quick_event';body={title,date:$('#eD').value||today(),st:$('#eS').value,place:$('#eP').value.trim(),remind:$('#eR').value};label=`予定「${title}」`;
+  }
+  const go=$('#go'),txt=go.textContent;go.disabled=true;
+  try{if(photo){go.textContent='写真を送信中…';const p=await api('photo_upload',photo);body.photo=p.url}
+    go.textContent='登録中…';const j=await api(tool,body);
+    if(dest==='money'){showSummary(j.summary);if(!cats.some(x=>x[0]===type&&x[1]===body.cat&&(x[2]||'')===(body.sub||'')))cats.push([type,body.cat,body.sub])}
+    msg.className='msg ok';msg.textContent=`${label}${body.photo?'（写真つき）':''}を登録しました`;reset()}
+  catch(err){msg.className='msg err';msg.textContent='登録できませんでした：'+err.message}
+  finally{go.disabled=false;go.textContent=txt}});
 $('#k').addEventListener('submit',e=>{e.preventDefault();const k=$('#key').value.trim();if(!k)return;setKey(k);$('#key').value='';$('#kmsg').textContent='';start()});
 addEventListener('pageshow',e=>{if(e.persisted)start()});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!$('#f').hidden&&conf().key)api('summary').then(j=>showSummary(j.summary)).catch(()=>{})});
