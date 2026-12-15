@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>我が家の家計withスケジュール管理</title>
-<meta name="claude:search" content="家族の予定を月カレンダーで共有するスケジュール帳。予定の時間と場所（Googleマップ）、繰り返し（毎週・隔週・毎月など）、ntfyアプリへのリマインド通知を登録でき、ヘッダーに今月の家計の収入・支出・収支を表示します。TimeTreeのような家族カレンダーです。">
+<meta name="claude:search" content="家族の予定を月カレンダーで共有するスケジュール帳。予定の時間と場所（Googleマップ）、繰り返し（毎週・隔週・毎月など）、Gmailへのリマインド通知を登録でき、ヘッダーに今月の家計の収入・支出・収支を表示します。TimeTreeのような家族カレンダーです。">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#ff7a59">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -170,6 +170,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .f label,.lab{display:block;font-weight:700;font-size:14px;margin-bottom:5px}
 .f input,.f select,.f textarea{width:100%;min-height:48px;border:1.5px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--card);font-size:16px}
 .f textarea{min-height:80px}
+.f input[type=checkbox]{width:22px;min-height:22px;height:22px;padding:0;flex:none}
 .sw{display:flex;gap:8px;flex-wrap:wrap}
 .sw button{width:38px;height:38px;border-radius:50%;border:3px solid var(--card);box-shadow:0 0 0 1.5px var(--line)}
 .sw button[aria-pressed=true]{box-shadow:0 0 0 3px var(--ink)}
@@ -247,7 +248,7 @@ const SS={get(k){try{return sessionStorage.getItem(k)}catch(e){return null}},set
 async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 const conf=()=>{const p=LS.get('kk_prefs',{}),q=LS.get('kq_conf',{}),s=LS.get('ks_conf',{});return {url:s.url||p.gasUrl||q.url||GAS_DEFAULT,key:s.key||p.gasKey||q.key||''}};
 
-let EV=[],FAM=[],NT={server:'https://ntfy.sh',topic:'',digest:''};
+let EV=[],FAM=[],NF={to:'',owner:'',digest:'',off:false,appUrl:''};
 let S={month:TODAY().slice(0,7),sel:TODAY(),mode:'month',fam:'all'};
 
 /* ---------- 通信 ---------- */
@@ -262,9 +263,9 @@ function toEv(r){const o={};COLS.forEach((c,i)=>o[c]=r[i]??'');o.sd=normD(o.sd);
 const toRow=e=>COLS.map(c=>c==='allday'?(e.allday?'TRUE':'FALSE'):String(e[c]??''));
 function showMoney(s){if(!s)return;$('#mLbl').textContent=Number(s.month.slice(5))+'月の収入';$('#vInc').textContent=yen(s.income);$('#vExp').textContent=yen(s.expense);$('#vBal').textContent=(s.balance>0?'+':'')+yen(s.balance)}
 async function load(){
-  try{const j=await api('sched_init');EV=(j.events||[]).map(toEv).filter(e=>e.id&&e.sd);FAM=(j.family||[]).filter(f=>f[0]&&f[1]).map(f=>({id:f[0],name:f[1],color:f[2]||'#888'}));NT=Object.assign(NT,j.ntfy||{});
+  try{const j=await api('sched_init');EV=(j.events||[]).map(toEv).filter(e=>e.id&&e.sd);FAM=(j.family||[]).filter(f=>f[0]&&f[1]).map(f=>({id:f[0],name:f[1],color:f[2]||'#888'}));NF=Object.assign(NF,j.notify||{});
     if(j.passwordHash)LS.set('ks_pwhash',j.passwordHash);showMoney(j.summary);$('#notice').innerHTML='';
-    const here=location.origin+location.pathname;if(location.protocol==='https:'&&NT.appUrl!==here){api('kv_set',{k:'schedUrl',v:here}).catch(()=>{});NT.appUrl=here}
+    const here=location.origin+location.pathname;if(location.protocol==='https:'&&NF.appUrl!==here){api('kv_set',{k:'schedUrl',v:here}).catch(()=>{});NF.appUrl=here}
     render();openFromHash()}
   catch(e){if(e.message==='NOKEY'){askKey();return}
     $('#notice').innerHTML=`<div style="border:1.5px solid #e0a100;border-radius:12px;padding:10px 12px;margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1">${esc(e.message)}</span><button class="btn sm" data-act="reload">再読み込み</button><button class="btn ghost sm" data-act="key">APIキー</button></div>`;render()}}
@@ -323,7 +324,7 @@ function form(e,d,scopeOne){
    <div id="fUw"><label for="fUm">繰り返しの期間</label><select id="fUm"><option value="all" ${!v.until?'selected':''}>全期間（ずっと）</option><option value="date" ${v.until?'selected':''}>終了日を決める</option></select><input id="fU" type="date" value="${esc(v.until)}" style="margin-top:6px" ${v.until?'':'hidden'}></div>`}
    <div class="full"><span class="lab">参加する家族</span><div class="row">${FAM.map(f=>`<label class="chip" style="cursor:pointer"><input type="checkbox" name="mem" value="${esc(f.id)}" ${mem.includes(f.id)?'checked':''} style="accent-color:${esc(f.color)}"> ${esc(f.name)}</label>`).join('')||'<span class="note">家族はメインの家計簿「家族」画面で登録できます</span>'}</div></div>
    <div class="full"><span class="lab">色</span><div class="sw" id="fC">${['',...COLORS].map(c=>`<button type="button" data-c="${c}" aria-pressed="${(v.color||'')===c}" style="background:${c||'conic-gradient(#ff7a59,#2f6fde,#13a36e,#ff7a59)'}" aria-label="${c||'家族の色'}"></button>`).join('')}</div></div>
-   <div class="full"><span class="lab">通知（ntfy）</span><div class="row">${REMINDS.map(([m,l])=>`<label class="chip" style="cursor:pointer"><input type="checkbox" name="rem" value="${m}" ${rem.includes(String(m))?'checked':''}> ${l}</label>`).join('')}</div>${NT.topic?'':'<p class="note" style="margin:6px 0 0">通知を受け取るには、ヘッダーの「通知」から受信登録をしてください。</p>'}</div>
+   <div class="full"><span class="lab">メール通知</span><div class="row">${REMINDS.map(([m,l])=>`<label class="chip" style="cursor:pointer"><input type="checkbox" name="rem" value="${m}" ${rem.includes(String(m))?'checked':''}> ${l}</label>`).join('')}</div>${NF.off?'<p class="note" style="margin:6px 0 0">メール通知は一時停止中です（ヘッダーの「通知」で再開できます）。</p>':''}</div>
    <div class="full"><label for="fM">メモ</label><textarea id="fM" maxlength="500">${esc(v.memo)}</textarea></div>
   </div>
   <div class="foot"><button class="btn acc" value="ok">保存する</button><button class="btn ghost" value="cancel" formnovalidate>閉じる</button></div>`}
@@ -371,7 +372,7 @@ function detail(id,d){const e=EV.find(x=>x.id===id);if(!e){toast('予定が見�
   <div class="meta">${ic('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>')}<div><b>${jd(d)}${end>d?' 〜 '+jd(end):''}</b><br>${e.allday?'終日':esc((e.st||'')+(e.et?' 〜 '+e.et:''))}${e.rule!=='none'?`<br><span class="note">${esc(RULES_[e.rule])}${e.until?'・'+jd(e.until)+'まで':'・全期間'}</span>`:''}</div>
   ${e.place?`${ic('<path d="M12 22s7-6.2 7-12a7 7 0 10-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>')}<div><b>${esc(e.place)}</b><div class="row" style="margin-top:6px"><a class="btn ghost sm" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${mapQ(e.place)}">Googleマップで開く</a><a class="btn ghost sm" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${mapQ(e.place)}">経路を調べる</a></div></div>`:''}
   ${mem.length?`${ic('<circle cx="9" cy="8" r="3.5"/><path d="M2 21a7 7 0 0114 0M16 4a3.5 3.5 0 010 7M22 21a7 7 0 00-4-6.3"/>')}<div>${mem.map(f=>`<span class="chip" style="min-height:30px"><i style="background:${esc(f.color)}"></i>${esc(f.name)}</span>`).join(' ')}</div>`:''}
-  ${rem.length?`${ic('<path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>')}<div>${esc(rem.join('、'))}${NT.topic?'':'<br><span class="note">通知の受信登録がまだです</span>'}</div>`:''}
+  ${rem.length?`${ic('<path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>')}<div>${esc(rem.join('、'))}<br><span class="note">メールでお知らせします</span></div>`:''}
   ${e.memo?`${ic('<path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/>')}<div style="white-space:pre-wrap">${esc(e.memo)}</div>`:''}</div>
   ${e.place?`<iframe class="map" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="地図" src="https://maps.google.com/maps?q=${mapQ(e.place)}&z=15&output=embed"></iframe>`:''}
   <div class="row"><button type="button" class="btn acc" id="dE">編集</button>${e.rule!=='none'?'<button type="button" class="btn ghost" id="dE1">この回だけ変更</button>':''}<button type="button" class="btn ghost" id="dS">共有</button><button type="button" class="btn ghost" id="dL">リンクをコピー</button><button type="button" class="btn danger" id="dD">削除</button></div>
@@ -383,41 +384,26 @@ function delDlg(e,d){openDlg(`<h3>「${esc(e.title)}」を削除</h3>${e.rule!==
   async v=>{try{if(v==='one'){await api('ev_exclude',{id:e.id,date:d});e.ex=(e.ex?e.ex+',':'')+d}else{await api('ev_delete',{id:e.id});EV=EV.filter(x=>x!==e)}toast('削除しました');render()}catch(err){toast('削除できませんでした：'+err.message);return false}})}
 function openFromHash(){const m=location.hash.match(/^#ev-([^-]+)-(\d{4}-\d{2}-\d{2})$/);if(!m)return;S.month=m[2].slice(0,7);S.sel=m[2];render();detail(m[1],m[2])}
 
-/* ---------- ntfy 受信登録 ---------- */
+/* ---------- メール通知の設定 ---------- */
 function gasMsg(m){return /範囲の形式|不明な操作/.test(m)?'GASのコードが古いままです。Code.gs を新しい内容に置き換え、「新バージョン」でデプロイしてください':m}
-function ntfyDlg(){const topic=NT.topic||('wagaya-'+Math.random().toString(36).slice(2,8)+Math.random().toString(36).slice(2,8));const server=NT.server||'https://ntfy.sh';const host=server.replace(/^https?:\/\//,'').replace(/\/$/,'');
-  openDlg(`<h3>リマインド通知の受信登録（ntfy）</h3>
-  <ol style="margin:0;padding-left:1.2em;line-height:1.8">
-   <li>スマホに <b>ntfy</b> アプリを入れ、通知を「許可」にする<br><a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener">App Store</a> ／ <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">Google Play</a></li>
-   <li>ntfy アプリの「＋」で、下のトピック名を<b>1文字も違わず</b>入力して購読（サーバーは ${esc(host)} のまま）</li>
-   <li>下の ① → ② の順にテスト</li></ol>
-  <div class="f"><label for="nT">トピック名（家族で同じものを購読）</label><div class="copyf"><input id="nT" value="${esc(topic)}" required><button type="button" class="btn ghost sm" id="nC">コピー</button></div><p class="note" style="margin:6px 0 0">トピック名を知っている人は誰でも通知を見られます。推測されにくい名前のままにしてください。</p></div>
-  <div class="row"><a class="btn y" id="nOpen" href="ntfy://${esc(host)}/${esc(topic)}">ntfyアプリで購読（Android）</a><a class="btn ghost" id="nWeb" target="_blank" rel="noopener" href="${esc(server)}/${esc(topic)}">Webで開く</a></div>
-  <div class="row"><button type="button" class="btn ghost" id="nDirect">① スマホへ直接テスト</button><button type="button" class="btn ghost" id="nTest">② GAS経由でテスト</button></div>
-  <div id="nRes" class="note" style="white-space:pre-wrap;font-size:14px;color:var(--ink)"></div>
-  <details><summary style="font-weight:700;cursor:pointer">詳しい設定</summary><div class="fg f" style="margin-top:10px">
-   <div><label for="nS">サーバー</label><input id="nS" value="${esc(server)}"></div>
-   <div><label for="nD">毎朝の「今日の予定」通知</label><select id="nD"><option value="">送らない</option>${['06:00','06:30','07:00','07:30','08:00','09:00'].map(t=>`<option ${NT.digest===t?'selected':''}>${t}</option>`).join('')}</select></div>
-   <label class="chk full"><input type="checkbox" id="nMail" ${NT.mailFallback?'checked':''}> ntfyで送れないときはメールで知らせる（GASの持ち主のGmail宛）</label>
-   <div class="full"><button type="button" class="btn ghost sm" id="nMailT">メールでテスト</button></div>
-   <div class="full"><label for="nK">アクセストークン（任意・ntfy.sh のアカウントで発行した tk_…）</label><input id="nK" type="password" autocomplete="off" placeholder="${NT.tokenSet?'登録済み（変更するときだけ入力）':'未設定'}"></div></div>
-   <p class="note">②が429（回数制限）になるのは、GoogleのサーバーのIPアドレスを多くの人で共有しているためです。GASは失敗しても間をあけて自動で再送し、それでも送れない通知は次の確認時（5分後）にもう一度送ります。確実に受け取りたいときは「メールで知らせる」をオンにしてください。</p></details>
+function mailDlg(){
+  openDlg(`<h3>メール通知の設定</h3>
+  <p style="margin:0">予定の通知時刻になると、GASがGmailからお知らせメールを送ります（5分ごとに確認するため、数分ずれることがあります）。スマホのGmailアプリで通知をオンにしておくと、プッシュ通知で届きます。</p>
+  <div class="f"><label for="mTo">送り先メールアドレス（複数はカンマ区切り）</label><textarea id="mTo" style="min-height:70px" placeholder="空欄なら ${esc(NF.owner||'GASの持ち主のGmail')} に送ります">${esc(NF.to)}</textarea></div>
+  <div class="fg f"><div><label for="mD">毎朝の「今日の予定」メール</label><select id="mD"><option value="">送らない</option>${['06:00','06:30','07:00','07:30','08:00','09:00'].map(t=>`<option ${NF.digest===t?'selected':''}>${t}</option>`).join('')}</select></div>
+   <div style="align-self:end"><label class="chk"><input type="checkbox" id="mOff" ${NF.off?'checked':''}> メール通知を一時停止</label></div></div>
+  <div class="row"><button type="button" class="btn ghost" id="mT">保存してテストメールを送る</button></div>
+  <div id="mRes" class="note" style="white-space:pre-wrap;font-size:14px"></div>
+  <p class="note" style="margin:0">家族それぞれに届けたいときは、家族のアドレスを並べて入れてください。Gmailの無料アカウントでは1日に送れる宛先数に上限（約100件）があります。</p>
   <div class="foot"><button class="btn acc" value="save">保存</button><button class="btn ghost" value="cancel" formnovalidate>閉じる</button></div>`,
-  async()=>{try{await saveNtfy();toast('通知の設定を保存しました')}catch(err){toast(err.message);return false}},
-  ()=>{const val=()=>({t:$('#nT').value.trim(),s:($('#nS').value.trim()||'https://ntfy.sh').replace(/\/$/,'')});
-   const upd=()=>{const v=val(),h=v.s.replace(/^https?:\/\//,'');$('#nOpen').href='ntfy://'+h+'/'+v.t;$('#nWeb').href=v.s+'/'+v.t};
-   const res=(t,ok)=>{const r=$('#nRes');r.textContent=t;r.style.color=ok?'var(--inc)':ok===false?'var(--exp)':'var(--ink)'};
-   $('#nT').oninput=upd;$('#nS').oninput=upd;$('#nC').onclick=()=>copy($('#nT').value.trim(),'トピック名をコピーしました');
-   $('#nDirect').onclick=async()=>{const v=val();if(!/^[A-Za-z0-9_\-]{6,64}$/.test(v.t)){res('トピック名は英数字・-・_ で6文字以上にしてください',false);return}
-     res('送信中…');try{const r=await fetch(v.s,{method:'POST',body:JSON.stringify({topic:v.t,title:'テスト通知（直接）',message:'この通知が届けば、スマホの購読は正しく設定できています',tags:['iphone']})});
-       if(r.ok)res('① 送信しました。数秒以内にスマホに届けば、購読は正常です。\n届かない場合：ntfyアプリで購読しているトピック名「'+v.t+'」とサーバー（'+v.s.replace(/^https?:\/\//,'')+'）が一致しているか、スマホの通知設定で ntfy が許可されているか確認してください。',true);
-       else res('① ntfyへの送信に失敗しました（'+r.status+'）。'+(r.status===429?'回数制限です。少し時間をおいてください。':''),false)}catch(e){res('① ntfyに接続できません：'+e.message,false)}};
-   $('#nMailT').onclick=async()=>{res('メールを送信中…');try{const r=await api('mail_test');res('メールを送りました：'+(r.to||''),true)}catch(e){res('メール：'+gasMsg(e.message),false)}};
-   $('#nTest').onclick=async()=>{res('保存して GAS から送信中…');try{await saveNtfy();const r=await api('ntfy_test');res('② GASから送信しました（'+(r.attempts>1?r.attempts+'回目で成功':'1回目で成功')+'）。\n①は届くのに②が届かない場合は、トピック名が保存されているか確認してください。',true)}catch(e){res('② 失敗：'+gasMsg(e.message)+(/429|回数制限/.test(e.message)?'\n→ 4回まで再送しても制限中でした。予定の通知は次の確認時にも再送されます。確実に受け取るには「詳しい設定」で「メールで知らせる」をオンにしてください。':''),false)}}})}
-async function saveNtfy(){const t=$('#nT').value.trim(),s=($('#nS').value.trim()||'https://ntfy.sh').replace(/\/$/,''),dg=$('#nD').value,k=$('#nK').value.trim(),ml=$('#nMail').checked?'1':'';
-  if(!/^[A-Za-z0-9_\-]{6,64}$/.test(t))throw new Error('トピック名は英数字・-・_ で6文字以上にしてください');
-  try{await api('kv_set',{k:'ntfyTopic',v:t});await api('kv_set',{k:'ntfyServer',v:s});await api('kv_set',{k:'ntfyDigest',v:dg});await api('kv_set',{k:'mailFallback',v:ml});if(k)await api('kv_set',{k:'ntfyToken',v:k})}catch(e){throw new Error(gasMsg(e.message))}
-  NT.topic=t;NT.server=s;NT.digest=dg;NT.mailFallback=!!ml;if(k)NT.tokenSet=true}
+  async()=>{try{await saveMail();toast('メール通知の設定を保存しました')}catch(err){toast(err.message);return false}},
+  ()=>{const res=(t,ok)=>{const r=$('#mRes');r.textContent=t;r.style.color=ok?'var(--inc)':ok===false?'var(--exp)':'var(--ink)'};
+   $('#mT').onclick=async()=>{res('送信中…');try{await saveMail();const r=await api('mail_test');res('テストメールを送りました：'+String(r.to||'').replace(/,/g,'、')+(r.quota!=null?'\n今日あと '+r.quota+' 件送れます':''),true)}catch(e){res('失敗：'+gasMsg(e.message),false)}}})}
+async function saveMail(){const raw=$('#mTo').value.split(/[,\s、]+/).map(x=>x.trim()).filter(Boolean);const bad=raw.filter(x=>!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
+  if(bad.length)throw new Error('メールアドレスを確認してください：'+bad.join('、'));
+  const to=raw.join(','),dg=$('#mD').value,off=$('#mOff').checked?'1':'';
+  try{await api('kv_set',{k:'mailTo',v:to});await api('kv_set',{k:'mailDigest',v:dg});await api('kv_set',{k:'mailOff',v:off})}catch(e){throw new Error(gasMsg(e.message))}
+  NF.to=to;NF.digest=dg;NF.off=!!off}
 
 /* ---------- 認証・キー ---------- */
 function askKey(){openDlg(`<h3>家計簿との接続</h3><p style="margin:0">Code.gs に書いた APIキー（合言葉）を入力してください。メインの家計簿と同じものです。</p><div class="f"><label for="kK">APIキー</label><input id="kK" type="password" required autocomplete="off"></div><div class="foot"><button class="btn acc" value="ok">接続する</button><button class="btn ghost" value="cancel" formnovalidate>あとで</button></div>`,
@@ -437,9 +423,9 @@ $('#bLink').onclick=()=>copy(appBase(),'アプリのリンクをコピーしま�
 $('#bShare').onclick=()=>{const from=TODAY(),to=addD_(from,13);const l=occIn(from,to);const txt=`【我が家の予定】${jd(from)}〜${jd(to)}\n`+(l.length?l.map(o=>`${jd(o.d)} ${o.e.allday?'終日':o.e.st} ${o.e.title}${o.e.place?'（'+o.e.place+'）':''}`).join('\n'):'予定はありません')+'\n'+appBase();
   if(navigator.share&&matchMedia('(pointer:coarse)').matches){navigator.share({title:'我が家の予定',text:txt}).catch(()=>{});return}
   openDlg(`<h3>2週間の予定を共有</h3><textarea class="in" readonly style="min-height:180px;font-size:14px">${esc(txt)}</textarea><div class="row"><a class="btn y" href="https://line.me/R/share?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">LINEで送る</a><button type="button" class="btn ghost" id="sc">コピー</button></div><div class="foot"><button class="btn" value="cancel">閉じる</button></div>`,null,()=>{$('#sc').onclick=()=>copy(txt,'コピーしました')})};
-$('#bNtfy').onclick=ntfyDlg;
+$('#bNtfy').onclick=mailDlg;
 $('#fab').onclick=()=>openForm({},S.sel);
-$('#bMenu').onclick=()=>{$('#drawerP').innerHTML=`<b style="padding:4px 12px 10px;font-size:17px">メニュー</b><button data-act="add">＋ 予定を追加</button><button data-act="ntfy">通知の受信登録</button><button data-act="reload">再読み込み</button><a href="../">家計簿（メイン）を開く</a><a href="../quick/">クイック入力を開く</a><button data-act="key">APIキーを変更</button><hr style="border:0;border-top:1px solid var(--line);width:100%"><button data-act="logout">ログアウト</button>`;$('#drawer').hidden=false};
+$('#bMenu').onclick=()=>{$('#drawerP').innerHTML=`<b style="padding:4px 12px 10px;font-size:17px">メニュー</b><button data-act="add">＋ 予定を追加</button><button data-act="ntfy">メール通知の設定</button><button data-act="reload">再読み込み</button><a href="../">家計簿（メイン）を開く</a><a href="../quick/">クイック入力を開く</a><button data-act="key">APIキーを変更</button><hr style="border:0;border-top:1px solid var(--line);width:100%"><button data-act="logout">ログアウト</button>`;$('#drawer').hidden=false};
 $('#drawer').addEventListener('click',e=>{if(e.target.id==='drawer')$('#drawer').hidden=true});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-day],[data-open],[data-add],[data-fam],[data-mode],[data-act]');if(!b||$('#app').hidden)return;const ds=b.dataset;
   if(ds.day){S.sel=ds.day;if(ds.day.slice(0,7)!==S.month)S.month=ds.day.slice(0,7);render();if(matchMedia('(max-width:900px)').matches)$('#dayPanel').scrollIntoView({behavior:'smooth',block:'start'});return}
@@ -448,7 +434,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-day],[data
   if(ds.fam){S.fam=ds.fam;render();return}
   if(ds.mode){S.mode=ds.mode;render();return}
   const a=ds.act;$('#drawer').hidden=true;
-  if(a==='add')openForm({},S.sel);if(a==='ntfy')ntfyDlg();if(a==='reload')load().then(()=>toast('読み込みました'));if(a==='key')askKey();if(a==='logout')logout()});
+  if(a==='add')openForm({},S.sel);if(a==='ntfy')mailDlg();if(a==='reload')load().then(()=>toast('読み込みました'));if(a==='key')askKey();if(a==='logout')logout()});
 addEventListener('hashchange',openFromHash);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!$('#app').hidden&&conf().key)api('summary').then(j=>showMoney(j.summary)).catch(()=>{})});
 
