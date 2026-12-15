@@ -246,9 +246,10 @@ const SHEETS={
   cats:{name:'カテゴリ',cols:['type','cat','sub'],last:'C'},
   budget:{name:'予算',cols:['cat','amt','memo'],last:'C'},
   goals:{name:'目標',cols:['id','name','target','current','due','memo'],last:'F'},
-  settings:{name:'設定',cols:['key','value'],last:'B'}
+  settings:{name:'設定',cols:['key','value'],last:'B'},
+  ev:{name:'予定',cols:['id','title','sd','st','ed','et','allday','place','rule','until','memo','color','members','remind','ex','ts'],last:'P'}
 };
-const HEAD={tx:['ID','日付','種別','大項目','小項目','金額','家族','支払方法','メモ','固定費ID','登録日時'],fx:['ID','名称','種別','大項目','小項目','金額','家族','支払方法','引落日','開始月','終了月','有効','メモ'],fam:['ID','名前','色','登録日'],cats:['種別','大項目','小項目'],budget:['大項目','月予算','メモ'],goals:['ID','目標名','目標額','現在額','期限','メモ'],settings:['キー','値']};
+const HEAD={tx:['ID','日付','種別','大項目','小項目','金額','家族','支払方法','メモ','固定費ID','登録日時'],fx:['ID','名称','種別','大項目','小項目','金額','家族','支払方法','引落日','開始月','終了月','有効','メモ'],fam:['ID','名前','色','登録日'],cats:['種別','大項目','小項目'],budget:['大項目','月予算','メモ'],goals:['ID','目標名','目標額','現在額','期限','メモ'],settings:['キー','値'],ev:['ID','タイトル','開始日','開始時刻','終了日','終了時刻','終日','場所','繰り返し','繰り返し終了','メモ','色','参加者','通知','除外日','登録日時']};
 
 /* ========== ユーティリティ ========== */
 const $=s=>document.querySelector(s);
@@ -276,7 +277,7 @@ const sess={get(k){try{return sessionStorage.getItem('kk_'+k)}catch(e){return nu
 async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 
 /* ========== 状態 ========== */
-let D={tx:[],fx:[],fam:[],cats:[],budget:[],goals:[],settings:{}};
+let D={tx:[],fx:[],fam:[],cats:[],budget:[],goals:[],settings:{},ev:[]};
 let P=Object.assign({theme:'',accent:'#ffd84a',bg:'plain',font:'Noto Sans JP',fs:16,radius:14,title:'わが家の収支ノート',shareUrl:'',lockMin:30,sid:DEFAULT_SID,gasUrl:DEFAULT_GAS,gasKey:''},store.get('prefs',{}));
 if(!P.gasUrl)P.gasUrl=DEFAULT_GAS;
 let S={view:'home',month:THISM(),fam:'all',year:new Date().getFullYear(),day:TODAY(),q:'',ft:'',fc:'',fp:''};
@@ -336,13 +337,14 @@ function clean(key,arr){
   if(key==='goals')return arr.map(o=>({...o,target:num(o.target),current:num(o.current),due:normDate(o.due)})).filter(o=>o.id);
   if(key==='fam')return arr.filter(o=>o.id&&o.name);
   if(key==='cats')return arr.filter(o=>o.type&&o.cat);
+  if(key==='ev')return arr.map(o=>({...o,sd:normDate(o.sd),ed:o.ed?normDate(o.ed):'',until:o.until?normDate(o.until):'',allday:/^(true|1|はい)$/i.test(String(o.allday)),rule:o.rule||'none'})).filter(o=>o.id&&o.sd);
   return arr}
 async function loadAll(){
   setStatus('warn','読み込み中…');
   const keys=Object.keys(SHEETS);
-  const res=await Promise.all(keys.map(k=>call('get_values',{range:SHEETS[k].name+'!A2:'+SHEETS[k].last}).then(p=>findValues(p)||[])));
+  const res=await Promise.all(keys.map(k=>call('get_values',{range:SHEETS[k].name+'!A2:'+SHEETS[k].last}).then(p=>findValues(p)||[]).catch(e=>{if(k==='ev')return [];throw e})));
   const nd={};keys.forEach((k,i)=>{const o=clean(k,rowsToObjs(k,res[i]));nd[k]=k==='settings'?Object.fromEntries(o.map(x=>[x.key,x.value])):o});
-  D=nd;store.set('cache',D);
+  D=Object.assign({ev:[]},nd);store.set('cache',D);
   const s=D.settings;
   if(s.passwordHash)store.set('pwhash',s.passwordHash);
   ['theme','accent','bg','font','title','shareUrl'].forEach(k=>{if(s[k]!==undefined&&s[k]!=='')P[k]=s[k]});
@@ -415,7 +417,7 @@ function monthSummaryText(){const l=inMonth(S.month);const i=sum(l,'収入'),e=s
   s+='\n\n収入の内訳\n'+groupBy(l.filter(t=>t.type==='収入'),'cat').map(([k,v])=>`・${k}：${yen(v)}`).join('\n');return s}
 
 /* ========== 画面 ========== */
-const VIEWS=[['home','ホーム'],['days','日別'],['list','明細'],['fixed','固定費・サブスク'],['year','年間レポート'],['family','家族'],['budget','予算・目標'],['cats','項目管理'],['settings','設定']];
+const VIEWS=[['home','ホーム'],['days','日別'],['sched','予定'],['list','明細'],['fixed','固定費・サブスク'],['year','年間レポート'],['family','家族'],['budget','予算・目標'],['cats','項目管理'],['settings','設定']];
 function renderTabs(){$('#tabs').innerHTML=VIEWS.map(([k,l])=>`<button data-view="${k}" ${S.view===k?'aria-current="page"':''}>${l}</button>`).join('')}
 function famChips(){return `<div class="chips" role="group" aria-label="家族で絞り込み"><button class="chip" data-fam="all" aria-pressed="${S.fam==='all'}">全員</button>${D.fam.map(f=>`<button class="chip" data-fam="${esc(f.id)}" aria-pressed="${S.fam===f.id}"><i style="background:${esc(f.color)}"></i>${esc(f.name)}</button>`).join('')}</div>`}
 function monthBar(){return `<div class="monthbar"><button class="btn ghost sm" data-mon="-1" aria-label="前の月">‹ 前月</button><div class="m">${mLabel(S.month)}</div><button class="btn ghost sm" data-mon="1" aria-label="次の月">翌月 ›</button>${S.month!==THISM()?'<button class="btn ghost sm" data-mon="0">今月へ</button>':''}<div style="flex:1"></div>${famChips()}</div>`}
@@ -572,10 +574,81 @@ function vSettings(){
 
 function render(){
   renderTabs();
-  const v={home:vHome,days:vDays,list:vList,fixed:vFixed,year:vYear,family:vFamily,budget:vBudget,cats:vCats,settings:vSettings}[S.view]||vHome;
+  const v={sched:vSched,home:vHome,days:vDays,list:vList,fixed:vFixed,year:vYear,family:vFamily,budget:vBudget,cats:vCats,settings:vSettings}[S.view]||vHome;
   $('#main').innerHTML=v();
 }
 function go(view){S.view=view;closeDrawer();render();scrollTo({top:0})}
+
+/* ========== 予定（スケジュール帳と共通） ========== */
+/* ===== 繰り返し予定の展開（GAS・メイン・スケジュール共通） ===== */
+function p2_(n){return ('0'+n).slice(-2)}
+function ymdParts_(s){var a=String(s).split('-');return [Number(a[0]),Number(a[1]),Number(a[2])]}
+function addD_(s,n){var a=ymdParts_(s);var t=new Date(Date.UTC(a[0],a[1]-1,a[2]+n));return t.getUTCFullYear()+'-'+p2_(t.getUTCMonth()+1)+'-'+p2_(t.getUTCDate())}
+function dDiff_(a,b){var x=ymdParts_(a),y=ymdParts_(b);return Math.round((Date.UTC(x[0],x[1]-1,x[2])-Date.UTC(y[0],y[1]-1,y[2]))/864e5)}
+function dow_(s){var a=ymdParts_(s);return new Date(Date.UTC(a[0],a[1]-1,a[2])).getUTCDay()}
+function dim_(y,m){return new Date(Date.UTC(y,m,0)).getUTCDate()}
+/** ev: {sd,ed,rule,until,ex}  from/to: 'YYYY-MM-DD'（両端含む）→ 期間に重なる各回の開始日 */
+function occ_(ev,from,to){
+  var sd=ev.sd;if(!sd||!/^\d{4}-\d{2}-\d{2}$/.test(sd))return [];
+  var dur=Math.max(0,dDiff_(ev.ed||sd,sd));
+  var ex={};String(ev.ex||'').split(',').forEach(function(x){if(x)ex[x.trim()]=1});
+  var until=ev.until||'9999-12-31',rule=ev.rule||'none',out=[],guard=0;
+  var lo=addD_(from,-dur);
+  function push(d){if(d<sd||d>until||ex[d])return;if(addD_(d,dur)>=from&&d<=to)out.push(d)}
+  if(rule==='none'){push(sd);return out}
+  if(rule==='daily'||rule==='weekdays'){
+    for(var d=lo>sd?lo:sd;d<=to&&d<=until&&guard++<800;d=addD_(d,1)){if(rule==='weekdays'){var w=dow_(d);if(w===0||w===6)continue}push(d)}
+  }else if(rule==='weekly'||rule==='biweekly'){
+    var st=rule==='weekly'?7:14,k=Math.max(0,Math.floor(dDiff_(lo,sd)/st));
+    for(var d2=addD_(sd,k*st);d2<=to&&d2<=until&&guard++<800;d2=addD_(d2,st))push(d2);
+  }else if(rule==='monthly'||rule==='monthly_nth'){
+    var s=ymdParts_(sd),f=ymdParts_(lo),i=Math.max(0,(f[0]-s[0])*12+(f[1]-s[1])),n=Math.ceil(s[2]/7),wd=dow_(sd);
+    for(;guard++<800;i++){var yy=s[0]+Math.floor((s[1]-1+i)/12),mm=(s[1]-1+i)%12+1,dd;
+      if(rule==='monthly'){dd=s[2]}else{var w1=dow_(yy+'-'+p2_(mm)+'-01');dd=1+(wd-w1+7)%7+(n-1)*7}
+      var first=yy+'-'+p2_(mm)+'-01';if(first>to||first>until)break;
+      if(dd<=dim_(yy,mm))push(yy+'-'+p2_(mm)+'-'+p2_(dd))}
+  }else if(rule==='yearly'){
+    var s2=ymdParts_(sd);
+    for(var y=Math.max(s2[0],Number(lo.slice(0,4)));guard++<200;y++){var ds=y+'-'+p2_(s2[1])+'-'+p2_(s2[2]);if(ds>to||ds>until)break;if(s2[2]<=dim_(y,s2[1]))push(ds)}
+  }
+  return out;
+}
+var RULES_={none:'繰り返さない',daily:'毎日',weekdays:'平日（月〜金）',weekly:'毎週',biweekly:'隔週（2週間ごと）',monthly:'毎月（同じ日）',monthly_nth:'毎月（第○曜日）',yearly:'毎年'};
+
+const EV_REM=[[0,'開始時刻'],[10,'10分前'],[30,'30分前'],[60,'1時間前'],[1440,'前日'],[10080,'1週間前']];
+const WDS='日月火水木金土';
+const jdate=d=>`${Number(d.slice(5,7))}/${Number(d.slice(8))}(${WDS[dow_(d)]})`;
+const evRow=e=>SHEETS.ev.cols.map(c=>c==='allday'?(e.allday?'TRUE':'FALSE'):String(e[c]??''));
+const gasMode=()=>!mcp&&!!P.gasUrl;
+function evPersist(e,isNew){store.set('cache',D);if(gasMode())return write(()=>call('ev_save',{row:evRow(e)}));return isNew?appendRows('ev',[e]):updateRow('ev',e)}
+function evRemove(e){const old=D.ev.length;D.ev=D.ev.filter(x=>x!==e);store.set('cache',D);if(gasMode())return write(()=>call('ev_delete',{id:e.id}));return rewrite('ev',old)}
+function vSched(){
+  const m=S.month,from=m+'-01',to=m+'-'+pad(daysIn(m));
+  const list=[];D.ev.filter(e=>S.fam==='all'||String(e.members).split(',').includes(S.fam)).forEach(e=>occ_(e,from,to).forEach(d=>list.push({e,d})));
+  list.sort((a,b)=>a.d.localeCompare(b.d)||String(a.e.st).localeCompare(String(b.e.st)));
+  return `${offlineBanner()}${monthBar()}<div class="sec-h"><h2>${mLabel(m)}の予定（${list.length}件）</h2><div class="toolbar"><a class="btn ghost sm" href="schedule/">スケジュール帳を開く</a><button class="btn sm" data-act="addev">＋ 予定を追加</button></div></div>
+  <div class="card">${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>日付</th><th>時間</th><th>予定</th><th>場所</th><th>家族</th><th class="r">操作</th></tr></thead><tbody>${list.map(({e,d})=>`<tr><td class="num" style="${d===TODAY()?'font-weight:800':''}">${jdate(d)}</td><td class="num">${e.allday?'終日':esc((e.st||'')+(e.et?'〜'+e.et:''))}</td><td><span class="tag" style="border-left:4px solid ${esc(e.color||famColor(String(e.members).split(',')[0])||'#ff7a59')}"><b>${esc(e.title)}</b></span>${e.rule!=='none'?' <span class="mut" style="font-size:.85em">'+esc(RULES_[e.rule])+'</span>':''}</td><td>${e.place?`<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.place)}" target="_blank" rel="noopener">${esc(e.place)}</a>`:''}</td><td>${String(e.members).split(',').filter(Boolean).map(id=>esc(famName(id))).join('、')}</td><td class="r"><div class="act"><button data-evedit="${esc(e.id)}">編集</button>${e.rule!=='none'?`<button data-evskip="${esc(e.id)}|${d}">この回を削除</button>`:''}<button data-evdel="${esc(e.id)}">削除</button></div></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">この月の予定はありません</div>'}</div>
+  <p class="note">予定・通知（ntfy）・地図・共有はスケジュール帳アプリでも使えます。ここで追加・変更した予定はスケジュール帳にも反映されます。</p>`}
+function openEv(e={}){const isNew=!e.id;const v=Object.assign({title:'',sd:S.month===THISM()?TODAY():S.month+'-01',st:'10:00',ed:'',et:'11:00',allday:false,place:'',rule:'none',until:'',memo:'',color:'',members:'',remind:'30'},e);
+  const mem=String(v.members).split(',');const rem=String(v.remind).split(',');
+  openDlg(`<h3>${isNew?'予定を追加':'予定を編集'}</h3><div class="form">
+   <div class="field full"><label for="vT">タイトル</label><input id="vT" required value="${esc(v.title)}"></div>
+   <div class="field"><label for="vSd">開始日</label><input id="vSd" type="date" required value="${esc(v.sd)}"></div>
+   <div class="field"><label for="vSt">開始時刻（空欄で終日）</label><input id="vSt" type="time" value="${v.allday?'':esc(v.st)}"></div>
+   <div class="field"><label for="vEd">終了日</label><input id="vEd" type="date" value="${esc(v.ed||v.sd)}"></div>
+   <div class="field"><label for="vEt">終了時刻</label><input id="vEt" type="time" value="${v.allday?'':esc(v.et)}"></div>
+   <div class="field full"><label for="vP">場所（Googleマップで検索できる名前）</label><input id="vP" value="${esc(v.place)}"></div>
+   <div class="field"><label for="vR">繰り返し</label><select id="vR">${Object.entries(RULES_).map(([k,l])=>`<option value="${k}" ${v.rule===k?'selected':''}>${l}</option>`).join('')}</select></div>
+   <div class="field"><label for="vU">繰り返し終了日（空欄＝全期間）</label><input id="vU" type="date" value="${esc(v.until)}"></div>
+   <div class="field full"><label>参加する家族</label><div class="chips">${D.fam.map(f=>`<label class="chip"><input type="checkbox" name="vm" value="${esc(f.id)}" ${mem.includes(f.id)?'checked':''}> ${esc(f.name)}</label>`).join('')||'<span class="note">「家族」画面で登録できます</span>'}</div></div>
+   <div class="field full"><label>通知（ntfy）</label><div class="chips">${EV_REM.map(([m,l])=>`<label class="chip"><input type="checkbox" name="vr" value="${m}" ${rem.includes(String(m))?'checked':''}> ${l}</label>`).join('')}</div></div>
+   <div class="field full"><label for="vM">メモ</label><input id="vM" value="${esc(v.memo)}"></div></div>
+   <div class="foot"><button class="btn" value="ok">保存する</button><button class="btn ghost" value="cancel" formnovalidate>閉じる</button></div>`,
+  ()=>{const t=$('#vT').value.trim();if(!t){toast('タイトルを入力してください');return false}const sd=$('#vSd').value;let ed=$('#vEd').value||sd;if(ed<sd)ed=sd;const st=$('#vSt').value;
+    const n={title:t,sd,ed:ed===sd?'':ed,st,et:st?$('#vEt').value:'',allday:!st,place:$('#vP').value.trim(),rule:$('#vR').value,until:$('#vR').value==='none'?'':$('#vU').value,memo:$('#vM').value.trim(),
+      members:[...document.querySelectorAll('[name=vm]:checked')].map(x=>x.value).join(','),remind:[...document.querySelectorAll('[name=vr]:checked')].map(x=>x.value).join(',')};
+    if(isNew){const o={id:'E'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),color:'',ex:'',ts:new Date().toLocaleString('ja-JP'),...n};D.ev.push(o);evPersist(o,true)}else{Object.assign(e,n);evPersist(e,false)}
+    toast('予定を保存しました');render()})}
 
 /* ========== 記録ダイアログ ========== */
 const dlg=$('#dlg'),body=$('#dlgBody');
@@ -664,7 +737,7 @@ function saveMenu(){openDlg(`<h3>ファイルに保存</h3><div class="rows">
     if(k==='fx'){const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';saveFile(`${t} 固定費.csv`,'﻿'+['名称,種別,大項目,小項目,月額,家族,支払方法,引落日,開始月,終了月,有効'].concat(D.fx.map(f=>[f.name,f.type,f.cat,f.sub,f.amt,famName(f.fam),f.pay,f.day,f.start,f.end,f.active?'有効':'停止'].map(q).join(','))).join('\r\n'))}
     if(k==='j')saveFile(`${t} バックアップ ${TODAY()}.json`,JSON.stringify({app:'kakeibo',version:1,saved:new Date().toISOString(),data:D},null,1))});
   $('#restore').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());if(!j.data||!Array.isArray(j.data.tx))throw new Error('形式が違います');
-    if(!await confirmBox('バックアップの内容で今のデータを置き換えます。よろしいですか？','置き換える'))return;D=Object.assign({tx:[],fx:[],fam:[],cats:[],budget:[],goals:[],settings:{}},j.data);store.set('cache',D);dlg.close();render();if(online)await pushAll();else toast('復元しました')}catch(err){toast('読み込めませんでした：'+err.message)}}})}
+    if(!await confirmBox('バックアップの内容で今のデータを置き換えます。よろしいですか？','置き換える'))return;D=Object.assign({tx:[],fx:[],fam:[],cats:[],budget:[],goals:[],settings:{},ev:[]},j.data);store.set('cache',D);dlg.close();render();if(online)await pushAll();else toast('復元しました')}catch(err){toast('読み込めませんでした：'+err.message)}}})}
 async function makePdf(){
   if(!window.html2canvas||!window.jspdf){toast('PDFの準備中です。数秒後にもう一度押してください');return}
   toast('PDFを作成しています…');
@@ -681,7 +754,7 @@ async function makePdf(){
 /* ========== メニュー ========== */
 function openDrawer(){$('#drawerPanel').innerHTML=`<b style="padding:4px 12px 8px;font-size:1.1rem">メニュー</b>${VIEWS.map(([k,l])=>`<button data-view="${k}">${l}</button>`).join('')}<hr>
  <button data-act="new">＋ 収支を記録</button><button data-act="addfx">＋ 固定費・サブスクを登録</button><button data-act="reload">スプレッドシートから再読み込み</button>
- <a href="https://docs.google.com/spreadsheets/d/${esc(P.sid)}/edit" target="_blank" rel="noopener">スプレッドシートを開く</a><a href="quick/">クイック入力ツールを開く</a><hr><button data-act="lock">ロックする（ログアウト）</button>`;$('#drawer').classList.add('open');$('#bMenu').setAttribute('aria-expanded','true')}
+ <a href="https://docs.google.com/spreadsheets/d/${esc(P.sid)}/edit" target="_blank" rel="noopener">スプレッドシートを開く</a><a href="schedule/">スケジュール帳を開く</a><a href="quick/">クイック入力ツールを開く</a><hr><button data-act="lock">ロックする（ログアウト）</button>`;$('#drawer').classList.add('open');$('#bMenu').setAttribute('aria-expanded','true')}
 function closeDrawer(){$('#drawer').classList.remove('open');$('#bMenu').setAttribute('aria-expanded','false')}
 
 /* ========== イベント ========== */
@@ -717,6 +790,9 @@ document.addEventListener('click',async e=>{
   if(ds.subadd){const [t,c]=ds.subadd.split('|');const n=await ask(`「${c}」に追加する小項目`);if(n){const i=D.cats.findIndex(x=>x.type===t&&x.cat===c&&!x.sub);if(i>=0)D.cats[i].sub=n;else D.cats.push({type:t,cat:c,sub:n});saveCats();render()}return}
   if(ds.subdel){const [t,c,s]=ds.subdel.split('|');const old=D.cats.length;D.cats=D.cats.filter(x=>!(x.type===t&&x.cat===c&&x.sub===s));if(!D.cats.some(x=>x.type===t&&x.cat===c))D.cats.push({type:t,cat:c,sub:''});rewrite('cats',old+1);render();return}
   if(ds.catdel){const [t,c]=ds.catdel.split('|');if(await confirmBox(`大項目「${c}」と小項目をすべて削除しますか？（記録は残ります）`)){const old=D.cats.length;D.cats=D.cats.filter(x=>!(x.type===t&&x.cat===c));rewrite('cats',old+1);render()}return}
+  if(ds.evedit){const e=D.ev.find(x=>x.id===ds.evedit);if(e)openEv(e);return}
+  if(ds.evskip){const [id,d]=ds.evskip.split('|');const e=D.ev.find(x=>x.id===id);if(e&&await confirmBox(`${jdate(d)}の「${e.title}」だけ削除しますか？`)){e.ex=(e.ex?e.ex+',':'')+d;evPersist(e,false);render()}return}
+  if(ds.evdel){const e=D.ev.find(x=>x.id===ds.evdel);if(e&&await confirmBox(`「${e.title}」を削除しますか？${e.rule!=='none'?'（繰り返しのすべての回）':''}`)){evRemove(e);render()}return}
   if(ds.goaladd){const g=D.goals.find(x=>x.id===ds.goaladd);const v=g&&num(await ask(`「${g.name}」に入金する金額`));if(v){g.current+=v;updateRow('goals',g);render();toast(yen(v)+' を追加しました')}return}
   if(ds.goaledit||ds.act==='addgoal'){const g=D.goals.find(x=>x.id===ds.goaledit)||{};
     openDlg(`<h3>${g.id?'目標を編集':'貯金目標を追加'}</h3><div class="form"><div class="field full"><label for="gN">目標名</label><input id="gN" required value="${esc(g.name||'')}" placeholder="例：家族旅行"></div><div class="field"><label for="gT">目標額</label><input id="gT" inputmode="numeric" required value="${g.target||''}"></div><div class="field"><label for="gC">現在額</label><input id="gC" inputmode="numeric" value="${g.current||0}"></div><div class="field"><label for="gD">期限</label><input id="gD" type="date" value="${esc(g.due||'')}"></div></div><div class="foot"><button class="btn" value="ok">保存</button><button class="btn ghost" value="cancel" formnovalidate>閉じる</button></div>`,
@@ -726,6 +802,7 @@ document.addEventListener('click',async e=>{
   const a=ds.act;if(!a)return;closeDrawer();
   if(a==='new')openEntry({});
   if(a==='addfx')openFx({});
+  if(a==='addev')openEv({});
   if(a==='applyfx'){if(!online&&hasBE()){toast('スプレッドシートに接続してから反映してください');return}const n=await applyRecurring(S.month);if(!n)toast(S.month>THISM()?'未来の月には反映しません':'反映する固定費はありません（反映済み）');render()}
   if(a==='gastest'){P.gasUrl=($('#sGas')?.value||'').trim();P.gasKey=($('#sKey')?.value||'').trim();store.set('prefs',P);mcp=null;if(!P.gasUrl){toast('URLを入力してください');return}
     const local=D;try{await loadAll();if(store.get('dirty',false)&&local.tx.length&&await confirmBox('このブラウザに未同期の記録（'+local.tx.length+'件）があります。スプレッドシートに書き込みますか？（スプレッドシートの内容は上書きされます）','書き込む')){D=local;await pushAll()}render();toast('スプレッドシートと接続しました')}catch(err){lastErr=err;online=false;setStatus('err','未同期');render();toast(errText(err))}return}

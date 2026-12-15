@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "我が家の家計withスケジュール管理",
+  "short_name": "家計withスケジュール",
+  "description": "家族の予定と今月の家計をひとつに",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ff7a59",
+  "theme_color": "#ff7a59",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
