@@ -234,7 +234,7 @@ const DEFAULT_SID='1_6zmLvtzeOveyWu559dUBrvzi6fokwWX2z3UkPZnW-Q';
 const DEFAULT_HASH='57cdecfc2f68e20ed03677471b6d370abfc6072343346e0b89651ea9c2ea937e';
 const SV='Google Sheets';
 const DEFAULT_GAS='https://script.google.com/macros/s/AKfycby7yxoG8WI1AxVQ63cFphWl6z8g6nGxI2on2oZths2Xu9pfKCIE32oEhcOIe-wmUnk43w/exec';
-const PAYS=['現金','クレジットカード','口座振替','銀行振込','電子マネー','QR決済','その他'];
+const PAYS=['現金','クレジットカード','ゆうちょデビット','口座振替','銀行振込','電子マネー','QR決済','その他'];
 const ACCENTS=['#ffd84a','#7cd3a8','#8ec5ff','#ffb3c7','#c9b6ff','#ffa95e','#e5e7eb','#101418'];
 const FAMCOLORS=['#2f6fde','#e0457b','#13a36e','#e08a00','#7a4fd6','#00a3b4','#8a6d3b','#d0453a'];
 const FONTS={"Noto Sans JP":"Noto+Sans+JP:wght@400;500;700","M PLUS Rounded 1c":"M+PLUS+Rounded+1c:wght@400;500;700;800","Zen Maru Gothic":"Zen+Maru+Gothic:wght@400;500;700","BIZ UDPGothic":"BIZ+UDPGothic:wght@400;700","Zen Kaku Gothic New":"Zen+Kaku+Gothic+New:wght@400;500;700","Kosugi Maru":"Kosugi+Maru","Noto Serif JP":"Noto+Serif+JP:wght@400;600;700","Shippori Mincho":"Shippori+Mincho:wght@400;600;700","Klee One":"Klee+One:wght@400;600"};
@@ -362,7 +362,7 @@ async function boot(){
   if(window.claude){use('downloads').then(x=>{dl=x});if(!mcp&&!P.gasUrl)mcp=await use('mcp')}
   if(!mcp&&P.gasUrl&&!P.gasKey){online=false;setStatus('warn','APIキー未設定');render();return}
   if(!hasBE()){online=false;setStatus('warn','ブラウザに保存中');await applyRecurring(S.month);render();return}
-  try{await loadAll();await applyRecurring(S.month);render()}
+  try{await loadAll();debitSync.fresh=Date.now();await applyRecurring(S.month);render();debitAuto()}
   catch(e){online=false;setStatus('err','未同期');lastErr=e;if(!D.cats.length)D.cats=DEFAULT_CATS();render()}
 }
 let lastErr=null;
@@ -460,7 +460,7 @@ function vHome(){
   <div class="card" style="margin-top:16px"><div class="sec-h"><h2>日ごとの支出</h2><span class="note">最大 ${yen(dmax===1?0:dmax)}</span></div>
     <div class="days">${daily.map((v,k)=>`<div class="${v===0?'zero':''} ${isCur&&k+1===td?'today':''}" style="height:${v?Math.max(3,v/dmax*100):1}%" title="${k+1}日 ${yen(v)}"></div>`).join('')}</div>
     <div class="dayax"><span>1日</span><span>${Math.ceil(n/2)}日</span><span>${n}日</span></div></div>
-  <div class="card" style="margin-top:16px"><div class="sec-h"><h2>最近の記録</h2><button class="btn ghost sm" data-view="list">明細をすべて見る</button></div>${txTable(recent)}</div>`}
+  <div class="card" style="margin-top:16px"><div class="sec-h"><h2>最近の記録</h2><div class="toolbar"><button class="btn ghost sm" data-act="debitsync">ゆうちょを取り込む</button><button class="btn ghost sm" data-view="list">明細をすべて見る</button></div></div>${txTable(recent)}</div>`}
 
 function txTable(list,withTotal){
   if(!list.length)return '<div class="empty">記録がありません。右下の「＋ 記録する」から追加できます。</div>';
@@ -570,7 +570,7 @@ function vSettings(){
    <div class="field"><label for="sPw2">もう一度</label><input id="sPw2" type="password" autocomplete="new-password"></div>
    <div class="full toolbar"><button class="btn sm" data-act="pw">パスワードを変更</button></div>
    <div class="field"><label for="sLock">自動ロック</label><select id="sLock">${[[0,'しない'],[5,'5分'],[15,'15分'],[30,'30分'],[60,'60分']].map(([v,l])=>`<option value="${v}" ${P.lockMin==v?'selected':''}>${l}</option>`).join('')}</select></div>
-   <p class="full note">パスワードはこのページの中だけで確認する簡易ロックです。スプレッドシート自体はGoogleアカウントの権限で守られています。</p></div></div></div>`}
+   <p class="full note">パスワードはこのページの中だけで確認する簡易ロックです。スプレッドシート自体はGoogleアカウントの権限で守られています。</p></div></div>${debitCard()}</div>`}
 
 function render(){
   renderTabs();
@@ -690,13 +690,107 @@ function openEntry(t={}){
       if($('#eRep')&&$('#eRep').checked){const f={id:uid('F'),name:r.memo||r.sub||r.cat,type:r.type,cat:r.cat,sub:r.sub,amt:r.amt,fam:r.fam,pay:r.pay,day:Number(r.date.slice(8)),start:r.date.slice(0,7),end:'',active:true,memo:''};D.fx.push(f);appendRows('fx',[f]);o.fid=f.id}
       D.tx.push(o);appendRows('tx',[o]);toast('記録しました');render();
       if(v==='more'){setTimeout(()=>openEntry({type:r.type,date:r.date,cat:r.cat,fam:r.fam,pay:r.pay}),50)}}
-    else{Object.assign(t,r);updateRow('tx',t);toast('更新しました');render()}},()=>{getType=wireEntry(t)})}
+    else{const om=t.memo;Object.assign(t,r);updateRow('tx',t);debitLearn(om,t);toast('更新しました');render()}},()=>{getType=wireEntry(t)})}
 function openFx(f={}){
   const isNew=!f.id;let getType;
   if(isNew&&!f.cat){f.cat='サブスク';f.pay='クレジットカード'}
   openDlg(entryForm(f,true),()=>{const r=readEntry(getType);if(!r)return false;r.name=$('#eName').value.trim();r.day=Math.max(1,Math.min(31,num($('#eDay').value)||1));r.start=normMonth($('#eStart').value)||THISM();r.end=normMonth($('#eEnd').value);
     if(isNew){const o={id:uid('F'),...r,active:true};D.fx.push(o);appendRows('fx',[o]).then(()=>applyRecurring(THISM())).then(render);toast('登録しました。毎月自動で引き継がれます')}
     else{Object.assign(f,r);updateRow('fx',f);toast('更新しました（今後の月に反映）')}render()},()=>{getType=wireEntry(f)})}
+
+/* ========== ゆうちょデビット自動取り込み ==========
+   Gmailの利用通知を読むGAS（家計簿用のGASとは別）から支払いを受け取り、取引シートに追加する。
+   合言葉はスプレッドシートの「設定」に保存し、このファイルには書かない。 */
+const DEBIT_GAS='https://script.google.com/macros/s/AKfycbwyFcBtoe6M77A49Ph46HeWSzH0BNA-f-1z035NY2q9sACYlDlt3ga3D3DzaXrlZmdPZQ/exec';
+const DEBIT_PAY='ゆうちょデビット';
+const DEBIT_RULES=[
+  [/SEVEN-?ELEVEN/i,'食費','食料品','セブンイレブン'],[/FAMILY ?MART/i,'食費','食料品','ファミリーマート'],[/LAWSON/i,'食費','食料品','ローソン'],
+  [/HEIWADO/i,'食費','食料品','平和堂'],[/SEIJO ?ISHII/i,'食費','食料品','成城石井'],
+  [/MCDELIVERY/i,'食費','外食','マックデリバリー'],[/MCDONALD/i,'食費','外食','マクドナルド'],[/KENTUCKY|\bKFC\b/i,'食費','外食','ケンタッキー'],
+  [/MISUTA-?DO-?NATSU|MISTER ?DONUT/i,'食費','カフェ・軽食','ミスタードーナツ'],[/STARBUCKS/i,'食費','カフェ・軽食','スターバックス'],[/\bCAFE\b/i,'食費','カフェ・軽食',''],
+  [/UDON|RAMEN|SUSHI|DINING|RESTAURANT/i,'食費','外食',''],
+  [/KANSAI ?DENRYOKU/i,'光熱費','電気','関西電力'],[/OSAKA ?GAS/i,'光熱費','ガス','大阪ガス'],
+  [/ICOCA/i,'交通費','電車・バス','モバイルICOCA'],[/TIMES ?PARKING/i,'交通費','駐車場','タイムズ駐車場'],[/ENEOS|IDEMITSU|COSMO ?OIL/i,'交通費','ガソリン',''],
+  [/ANTHROPIC|CLAUDE/i,'サブスク','AIサービス','Claude'],[/OPENAI|CHATGPT/i,'サブスク','AIサービス','ChatGPT'],
+  [/CANVA/i,'サブスク','クラウド・ソフト','Canva'],[/X DEVELOPER/i,'サブスク','クラウド・ソフト','X開発者プラットフォーム'],
+  [/NETFLIX/i,'サブスク','動画配信','Netflix'],[/SPOTIFY/i,'サブスク','音楽配信','Spotify'],
+  [/^GOOGLE\*X\b/i,'サブスク','その他サブスク','X'],[/GOOGLE ?PLAY/i,'サブスク','その他サブスク','Google Play'],
+  [/SERIA/i,'日用品','消耗品','セリア'],[/DAISO/i,'日用品','消耗品','ダイソー'],[/KOHNAN/i,'日用品','家具・雑貨','コーナン'],[/EDION/i,'日用品','家具・雑貨','エディオン'],
+  [/AMAZON/i,'その他支出','雑費','Amazon'],[/AEON ?MALL/i,'その他支出','雑費','イオンモール'],[/METAPAY/i,'その他支出','雑費','Meta Pay']];
+const jsonOr=(s,d)=>{try{return JSON.parse(s)||d}catch(e){return d}};
+/* 取り込み済み・削除済みの控え {支払いID:1 または 結びつけた記録のID}。スプレッドシートの設定に置き、全端末で共有する */
+const debitSkip=()=>jsonOr(D.settings.debitSkip,{});
+const debitRules=()=>jsonOr(D.settings.debitRules,{});
+const isDebit=t=>/^Y\d{8}-\d+$/.test(t.id||'');
+const debitStoreOf=memo=>(/（([^（）]+) \d{1,2}:\d{2}）/.exec(memo||'')||/^([^（）]+) \d{1,2}:\d{2}$/.exec(memo||'')||[])[1]||'';
+function debitConf(){const s=D.settings;return{url:s.debitUrl||DEBIT_GAS,key:s.debitKey||'',since:s.debitSince||THISM()+'-01',auto:s.debitAuto!=='FALSE'}}
+function debitClassify(shop){
+  const hit=DEBIT_RULES.find(r=>r[0].test(shop));const l=debitRules()[shop.toUpperCase()];
+  let cat=l?l[0]:hit?hit[1]:'その他支出',sub=l?l[1]:hit?hit[2]:'雑費';
+  if(!catsOf('支出').includes(cat)){cat=catsOf('支出').find(c=>c.startsWith('その他'))||cat;sub=''}
+  return{cat,sub,fam:l&&famName(l[2])?l[2]:'',label:(hit&&hit[3])||shop}}
+/* 分類を直したら、同じお店は次から同じ分類で入れる */
+function debitLearn(oldMemo,t){const shop=debitStoreOf(oldMemo);if(!isDebit(t)||!shop||t.type!=='支出')return;
+  const now=debitClassify(shop);if(now.cat===t.cat&&now.sub===t.sub&&now.fam===t.fam)return;
+  const r=debitRules();r[shop.toUpperCase()]=[t.cat,t.sub,t.fam];D.settings.debitRules=JSON.stringify(r);saveSettingsSheet()}
+/* 削除した支払いが次の取り込みで戻らないように控える */
+function debitForget(t,on){if(!isDebit(t))return;const k=debitSkip();if(on)k[t.id]=1;else delete k[t.id];D.settings.debitSkip=JSON.stringify(k);saveSettingsSheet()}
+function debitImport(items){
+  const have=new Set(D.tx.map(t=>t.id)),skip=debitSkip(),used=new Set(Object.values(skip));const add=[];let linked=0;
+  for(const it of items){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(it.date)||!(it.amount>0)||!/^\d+$/.test(it.approval))continue;
+    const id='Y'+it.date.replace(/-/g,'')+'-'+it.approval;if(have.has(id)||skip[id])continue;have.add(id);
+    const shop=String(it.store||'').replace(/[（）]/g,' ').replace(/\s+/g,' ').trim().slice(0,50)||'店舗名なし';
+    /* 手入力の同じ日・同じ金額、または固定費の自動分で同じ月・同じ金額があれば、二重に足さない */
+    const m=D.tx.find(t=>t.type==='支出'&&t.amt===it.amount&&!isDebit(t)&&!used.has(t.id)&&(t.date===it.date||(t.fid&&t.date.slice(0,7)===it.date.slice(0,7))));
+    if(m){used.add(m.id);skip[id]=m.id;linked++;continue}
+    const c=debitClassify(shop),hm=String(it.time||'').slice(0,5);
+    add.push({id,date:it.date,type:'支出',cat:c.cat,sub:c.sub,amt:it.amount,fam:c.fam,pay:DEBIT_PAY,memo:c.label===shop?`${shop} ${hm}`:`${c.label}（${shop} ${hm}）`,fid:'',ts:new Date().toLocaleString('ja-JP'),photo:''})}
+  return{add,linked,skip}}
+let debitBusy=false;
+async function debitSync(manual){
+  if(debitBusy)return;const say=(m,bad)=>{store.set('debitLast',{at:Date.now(),msg:m,bad:!!bad});if(manual)openDlg(`<h3>ゆうちょデビット</h3><p style="margin:0;white-space:pre-line">${esc(m)}</p><div class="foot"><button class="btn" value="cancel">閉じる</button></div>`,()=>{});else if(bad)toast('ゆうちょデビット：'+m)};
+  if(!hasBE()||(P.gasUrl&&!P.gasKey&&!mcp)){if(manual)say('先に、設定の「データとスプレッドシート」でAPIキーを入れて接続してください。',true);return}
+  debitBusy=true;
+  try{
+    await wq;
+    try{if(manual||!online||Date.now()-debitSync.fresh>60000){await loadAll();render()}}catch(e){lastErr=e;online=false;setStatus('err','未同期');render();say(errText(e),true);return}
+    const c=debitConf();if(!c.key){if(manual)say('設定の「ゆうちょデビット」に合言葉を入れてください。',true);return}
+    setStatus('warn','ゆうちょを確認中…');
+    /* 遅れて届くメールも拾えるよう、自動のときは前回の7日前から調べる */
+    let since=new Date(c.since+'T00:00:00+09:00').getTime();const last=num(D.settings.debitLastAt);if(!manual&&last)since=Math.max(since,last-7*864e5);
+    const started=Date.now();let j;
+    try{const r=await fetch(c.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({key:c.key,since}),redirect:'follow'});j=await r.json()}
+    catch(e){say('ゆうちょ用のGASにつながりません。URLと、アクセス権が「全員」かを確かめてください。',true);return}
+    if(!j.ok){say(j.error||'取得できませんでした',true);return}
+    const {add,linked,skip}=debitImport(j.items||[]);
+    if(add.length){D.tx.push(...add);await appendRows('tx',add)}
+    D.settings.debitSkip=JSON.stringify(skip);D.settings.debitLastAt=String(started);await saveSettingsSheet();
+    if(dlg.open&&!manual){}else render();
+    let m=add.length?`${add.length}件（${yen(add.reduce((a,t)=>a+t.amt,0))}）を記録しました`:'新しい支払いはありませんでした';
+    if(linked)m+=`\n${linked}件は、同じ金額の記録や固定費がすでにあるので足していません`;
+    if(add.length&&!manual)toast('ゆうちょデビット '+m.split('\n')[0]);
+    const n=[];if((j.noAmount||[]).length)n.push('金額の書かれていない利用：'+j.noAmount.join('、'));if((j.adjusted||[]).length)n.push('差額調整など：'+j.adjusted.join('、'));
+    if(n.length)m+='\n\n'+n.join('\n')+'\n会員WEBの利用明細で金額を確かめて、手で記録してください。';
+    say(m)
+  }finally{debitBusy=false;if(online&&/確認中/.test($('#status').textContent))setStatus('ok','スプレッドシート同期済み')}}
+debitSync.fresh=0;
+async function debitAuto(){
+  /* 旧「かわいい家計簿」で入れた合言葉がこの端末にあれば引き継ぐ */
+  if(online&&!D.settings.debitKey){try{const o=JSON.parse(localStorage.getItem('kakeibo_debit_conf')||'{}');if(o.key){D.settings.debitKey=o.key;await saveSettingsSheet()}}catch(e){}}
+  const c=debitConf();if(online&&c.key&&c.auto)await debitSync(false)}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden||!online||$('#app').hidden||dlg.open||S.view==='settings'||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
+  if(Date.now()-num(D.settings.debitLastAt)>10*60000)debitAuto()});
+function debitCard(){const c=debitConf(),l=store.get('debitLast',null);
+  return `<div class="card" id="debitCard"><h3 style="margin-bottom:12px">ゆうちょデビットの自動取り込み</h3><div class="form">
+   <p class="full note" style="margin:0">Gmailに届く「ご利用のお知らせ」から、日付・お店・金額を明細に入れます。</p>
+   <div class="field"><label for="dKey">合言葉（setupで表示された文字）</label><input id="dKey" type="password" autocomplete="off" value="${esc(c.key)}"></div>
+   <div class="field"><label for="dSince">この日から取り込む</label><input id="dSince" type="date" value="${esc(normDate(c.since))}"></div>
+   <div class="field full"><label for="dUrl">ゆうちょ用GASのURL</label><input id="dUrl" value="${esc(c.url)}"></div>
+   <label class="full" style="display:flex;gap:10px;align-items:center;font-weight:700"><input type="checkbox" id="dAuto" style="width:22px;height:22px" ${c.auto?'checked':''}> 開いたときに自動で取り込む</label>
+   <div class="full toolbar"><button class="btn sm" data-act="debitsave">保存して取り込む</button></div>
+   ${l?`<div class="full note" style="white-space:pre-line">前回（${esc(new Date(l.at).toLocaleString('ja-JP'))}）：${esc(l.msg)}</div>`:''}</div></div>`}
 
 /* ========== 小さなダイアログ ========== */
 function ask(label,val=''){return new Promise(res=>{const d2=document.createElement('dialog');d2.innerHTML=`<form method="dialog" class="dlg"><label style="font-weight:700" for="askI">${esc(label)}</label><input id="askI" value="${esc(val)}" style="min-height:46px;border:1.5px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--card);font-size:16px"><div class="foot"><button class="btn" value="ok">OK</button><button class="btn ghost" value="">やめる</button></div></form>`;document.body.appendChild(d2);d2.showModal();d2.querySelector('input').focus();
@@ -705,8 +799,8 @@ function confirmBox(msg,ok='削除する'){return new Promise(res=>{const d2=doc
 let tT;function toast(msg,btn,fn){$('#toastMsg').textContent=msg;const b=$('#toastBtn');b.hidden=!btn;if(btn){b.textContent=btn;b.onclick=()=>{fn();$('#toast').classList.remove('show')}}$('#toast').classList.add('show');clearTimeout(tT);tT=setTimeout(()=>$('#toast').classList.remove('show'),btn?6000:2600)}
 
 /* ========== 削除・保存処理 ========== */
-function delTx(id){const i=D.tx.findIndex(t=>t.id===id);if(i<0)return;const old=D.tx.length;const [t]=D.tx.splice(i,1);rewrite('tx',old);render();
-  toast('削除しました','元に戻す',()=>{D.tx.push(t);appendRows('tx',[t]);render()})}
+function delTx(id){const i=D.tx.findIndex(t=>t.id===id);if(i<0)return;const old=D.tx.length;const [t]=D.tx.splice(i,1);rewrite('tx',old);debitForget(t,true);render();
+  toast('削除しました','元に戻す',()=>{D.tx.push(t);appendRows('tx',[t]);debitForget(t,false);render()})}
 function saveCats(){const old=D.cats.length+1;store.set('cache',D);return rewrite('cats',old)}
 function saveFam(old){return rewrite('fam',old)}
 
@@ -753,7 +847,7 @@ async function makePdf(){
 
 /* ========== メニュー ========== */
 function openDrawer(){$('#drawerPanel').innerHTML=`<b style="padding:4px 12px 8px;font-size:1.1rem">メニュー</b>${VIEWS.map(([k,l])=>`<button data-view="${k}">${l}</button>`).join('')}<hr>
- <button data-act="new">＋ 収支を記録</button><button data-act="addfx">＋ 固定費・サブスクを登録</button><button data-act="reload">スプレッドシートから再読み込み</button>
+ <button data-act="new">＋ 収支を記録</button><button data-act="addfx">＋ 固定費・サブスクを登録</button><button data-act="debitsync">ゆうちょデビットを取り込む</button><button data-act="reload">スプレッドシートから再読み込み</button>
  <a href="https://docs.google.com/spreadsheets/d/${esc(P.sid)}/edit" target="_blank" rel="noopener">スプレッドシートを開く</a><a href="schedule/">スケジュール帳を開く</a><a href="quick/">クイック入力ツールを開く</a><hr><button data-act="lock">ロックする（ログアウト）</button>`;$('#drawer').classList.add('open');$('#bMenu').setAttribute('aria-expanded','true')}
 function closeDrawer(){$('#drawer').classList.remove('open');$('#bMenu').setAttribute('aria-expanded','false')}
 
@@ -803,6 +897,13 @@ document.addEventListener('click',async e=>{
   if(a==='new')openEntry({});
   if(a==='addfx')openFx({});
   if(a==='addev')openEv({});
+  if(a==='debitsync'){if(hasBE()&&(P.gasKey||mcp)&&online&&!debitConf().key){go('settings');$('#debitCard').scrollIntoView();toast('合言葉を入れてください')}else debitSync(true)}
+  if(a==='debitsave'){const u=$('#dUrl').value.trim(),k=$('#dKey').value.trim();
+    if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u)){toast('URLは https://script.google.com/macros/s/…/exec の形で入れてください');return}
+    if(!k){toast('合言葉を入れてください');return}
+    if(!online){toast('先にスプレッドシートへ接続してください');return}
+    Object.assign(D.settings,{debitUrl:u===DEBIT_GAS?'':u,debitKey:k,debitSince:$('#dSince').value||THISM()+'-01',debitAuto:$('#dAuto').checked?'TRUE':'FALSE'});
+    await saveSettingsSheet();debitSync(true)}
   if(a==='applyfx'){if(!online&&hasBE()){toast('スプレッドシートに接続してから反映してください');return}const n=await applyRecurring(S.month);if(!n)toast(S.month>THISM()?'未来の月には反映しません':'反映する固定費はありません（反映済み）');render()}
   if(a==='gastest'){P.gasUrl=($('#sGas')?.value||'').trim();P.gasKey=($('#sKey')?.value||'').trim();store.set('prefs',P);mcp=null;if(!P.gasUrl){toast('URLを入力してください');return}
     const local=D;try{await loadAll();if(store.get('dirty',false)&&local.tx.length&&await confirmBox('このブラウザに未同期の記録（'+local.tx.length+'件）があります。スプレッドシートに書き込みますか？（スプレッドシートの内容は上書きされます）','書き込む')){D=local;await pushAll()}render();toast('スプレッドシートと接続しました')}catch(err){lastErr=err;online=false;setStatus('err','未同期');render();toast(errText(err))}return}
