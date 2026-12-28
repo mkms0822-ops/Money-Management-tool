@@ -679,6 +679,7 @@ function wireEntry(t){
   body.querySelectorAll('[data-ty]').forEach(b=>b.onclick=()=>{type=b.dataset.ty;body.querySelectorAll('[data-ty]').forEach(x=>x.setAttribute('aria-pressed',x===b));t.cat='';fillCat();if(type==='収入')$('#ePay').value='銀行振込'});
   $('#eCat').onchange=async()=>{if($('#eCat').value==='__new'){const n=await ask('新しい大項目の名前');if(n){D.cats.push({type,cat:n,sub:''});saveCats();t.cat=n}fillCat();return}fillSub()};
   $('#eSub').onchange=async()=>{if($('#eSub').value==='__new'){const n=await ask('「'+$('#eCat').value+'」に追加する小項目');const c=$('#eCat').value;if(n){D.cats.push({type,cat:c,sub:n});saveCats();t.sub=n}fillSub()}};
+  $('#ePay').addEventListener('change',()=>{if(!t.id&&$('#ePay').value===DEBIT_PAY&&!$('#eFam').value)$('#eFam').value=debitConf().fam});
   fillCat();setTimeout(()=>$('#eAmt').focus(),30);
   return ()=>type}
 function readEntry(getType){const amt=num($('#eAmt').value);if(!amt){toast('金額を入力してください');return null}
@@ -723,12 +724,12 @@ const debitSkip=()=>jsonOr(D.settings.debitSkip,{});
 const debitRules=()=>jsonOr(D.settings.debitRules,{});
 const isDebit=t=>/^Y\d{8}-\d+$/.test(t.id||'');
 const debitStoreOf=memo=>(/（([^（）]+) \d{1,2}:\d{2}）/.exec(memo||'')||/^([^（）]+) \d{1,2}:\d{2}$/.exec(memo||'')||[])[1]||'';
-function debitConf(){const s=D.settings;return{url:s.debitUrl||DEBIT_GAS,key:s.debitKey||'',since:s.debitSince||THISM()+'-01',auto:s.debitAuto!=='FALSE'}}
+function debitConf(){const s=D.settings;return{url:s.debitUrl||DEBIT_GAS,key:s.debitKey||'',since:s.debitSince||THISM()+'-01',auto:s.debitAuto!=='FALSE',fam:famName(s.debitFam)?s.debitFam:''}}
 function debitClassify(shop){
   const hit=DEBIT_RULES.find(r=>r[0].test(shop));const l=debitRules()[shop.toUpperCase()];
   let cat=l?l[0]:hit?hit[1]:'その他支出',sub=l?l[1]:hit?hit[2]:'雑費';
   if(!catsOf('支出').includes(cat)){cat=catsOf('支出').find(c=>c.startsWith('その他'))||cat;sub=''}
-  return{cat,sub,fam:l&&famName(l[2])?l[2]:'',label:(hit&&hit[3])||shop}}
+  return{cat,sub,fam:l&&famName(l[2])?l[2]:debitConf().fam,label:(hit&&hit[3])||shop}}
 /* 分類を直したら、同じお店は次から同じ分類で入れる */
 function debitLearn(oldMemo,t){const shop=debitStoreOf(oldMemo);if(!isDebit(t)||!shop||t.type!=='支出')return;
   const now=debitClassify(shop);if(now.cat===t.cat&&now.sub===t.sub&&now.fam===t.fam)return;
@@ -787,6 +788,7 @@ function debitCard(){const c=debitConf(),l=store.get('debitLast',null);
    <p class="full note" style="margin:0">Gmailに届く「ご利用のお知らせ」から、日付・お店・金額を明細に入れます。</p>
    <div class="field"><label for="dKey">合言葉（setupで表示された文字）</label><input id="dKey" type="password" autocomplete="off" value="${esc(c.key)}"></div>
    <div class="field"><label for="dSince">この日から取り込む</label><input id="dSince" type="date" value="${esc(normDate(c.since))}"></div>
+   <div class="field full"><label for="dFam">だれの支払いとして記録するか</label><select id="dFam">${famOpts(c.fam)}</select></div>
    <div class="field full"><label for="dUrl">ゆうちょ用GASのURL</label><input id="dUrl" value="${esc(c.url)}"></div>
    <label class="full" style="display:flex;gap:10px;align-items:center;font-weight:700"><input type="checkbox" id="dAuto" style="width:22px;height:22px" ${c.auto?'checked':''}> 開いたときに自動で取り込む</label>
    <div class="full toolbar"><button class="btn sm" data-act="debitsave">保存して取り込む</button></div>
@@ -902,7 +904,7 @@ document.addEventListener('click',async e=>{
     if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u)){toast('URLは https://script.google.com/macros/s/…/exec の形で入れてください');return}
     if(!k){toast('合言葉を入れてください');return}
     if(!online){toast('先にスプレッドシートへ接続してください');return}
-    Object.assign(D.settings,{debitUrl:u===DEBIT_GAS?'':u,debitKey:k,debitSince:$('#dSince').value||THISM()+'-01',debitAuto:$('#dAuto').checked?'TRUE':'FALSE'});
+    Object.assign(D.settings,{debitUrl:u===DEBIT_GAS?'':u,debitKey:k,debitSince:$('#dSince').value||THISM()+'-01',debitAuto:$('#dAuto').checked?'TRUE':'FALSE',debitFam:$('#dFam').value});
     await saveSettingsSheet();debitSync(true)}
   if(a==='applyfx'){if(!online&&hasBE()){toast('スプレッドシートに接続してから反映してください');return}const n=await applyRecurring(S.month);if(!n)toast(S.month>THISM()?'未来の月には反映しません':'反映する固定費はありません（反映済み）');render()}
   if(a==='gastest'){P.gasUrl=($('#sGas')?.value||'').trim();P.gasKey=($('#sKey')?.value||'').trim();store.set('prefs',P);mcp=null;if(!P.gasUrl){toast('URLを入力してください');return}
