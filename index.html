@@ -740,7 +740,7 @@ function debitClassify(shop){
   if(!catsOf('支出').includes(cat)){cat=catsOf('支出').find(c=>c.startsWith('その他'))||cat;sub=''}
   return{cat,sub,fam:l&&famName(l[2])?l[2]:debitConf().fam,label:(hit&&hit[3])||shop}}
 /* 分類を直したら、同じお店は次から同じ分類で入れる */
-function debitLearn(oldMemo,t){const shop=debitStoreOf(oldMemo);if(!isDebit(t)||!shop||t.type!=='支出')return;
+function debitLearn(oldMemo,t){const shop=debitStoreOf(oldMemo);if(!isDebit(t)||!shop||t.type!=='支出'||/AMAZON/i.test(shop))return;
   const now=debitClassify(shop);if(now.cat===t.cat&&now.sub===t.sub&&now.fam===t.fam)return;
   const r=debitRules();r[shop.toUpperCase()]=[t.cat,t.sub,t.fam];D.settings.debitRules=JSON.stringify(r);saveSettingsSheet()}
 /* 削除した支払いが次の取り込みで戻らないように控える */
@@ -760,6 +760,28 @@ function debitImport(items){
     const c=debitClassify(shop),hm=String(it.time||'').slice(0,5);
     add.push({id,date:it.date,type:'支出',cat:c.cat,sub:c.sub,amt:it.amount,fam:c.fam,pay:ky?KYASH_PAY:DEBIT_PAY,memo:c.label===shop?`${shop} ${hm}`:`${c.label}（${shop} ${hm}）`,fid:'',ts:new Date().toLocaleString('ja-JP'),photo:''})}
   return{add,linked,skip,topup}}
+/* Amazonの支払いに、注文確認メールの商品名を付ける。候補が1つに決まらないときは何もしない */
+const AMAZON_CATS=[[/猫|犬|(^|[^ー])ペット(?!ボトル)/,'ペット',''],[/洗剤|シャンプー|ソープ|石鹸|ティッシュ|トイレットペーパー|おむつ|乾電池|歯ブラシ/,'日用品','消耗品'],
+  [/ミネラルウォーター|コントレックス|コーヒー|お茶|食品|お菓子|調味料|無洗米/,'食費','食料品'],[/参考書|問題集|六法|テキスト|文庫/,'教育','書籍・教材'],
+  [/テレビ台|テレビボード|クローゼット|ラグ|カーペット|カーテン|チェア|椅子|テーブル|デスク|収納|ラック|布団|まくら|枕|クリーナ|掃除機|照明|ライト|マイク|ケーブル|充電/,'日用品','家具・雑貨']];
+function amazonMatch(amt,date,orders,used){
+  const c=[];
+  for(const o of orders){const gap=(Date.parse(date)-Date.parse(o.date))/864e5;if(gap<-1||gap>35)continue;
+    const it=o.items.slice(0,10),n=it.length;const key=i=>o.order+'#'+i;const idx=[...it.keys()].filter(i=>!used.has(key(i)));
+    if(idx.length===n&&o.total===amt){c.push({date:o.date,names:it.map(x=>x.name),keys:it.map((_,i)=>key(i))});continue}
+    for(let b=1;b<1<<idx.length;b++){const p=idx.filter((_,k)=>b>>k&1);if(p.reduce((a,i)=>a+it[i].price,0)===amt)c.push({date:o.date,names:p.map(i=>it[i].name),keys:p.map(key)})}}
+  /* 注文し直しなど、同じ商品の候補が複数あるときは、支払日にいちばん近い注文を選ぶ */
+  if(c.length>1&&new Set(c.map(x=>x.names.join('|'))).size===1)c.sort((a,b)=>Math.abs(Date.parse(date)-Date.parse(a.date))-Math.abs(Date.parse(date)-Date.parse(b.date))).splice(1);
+  return c.length===1?c[0]:null}
+async function amazonLabel(orders){
+  if(!orders||!orders.length)return 0;const used=new Set(jsonOr(D.settings.amazonUsed,[]));let n=0;
+  for(const t of D.tx.filter(t=>isDebit(t)&&/^Amazon（[^）]*\d:\d\d）$/.test(t.memo||'')).sort((a,b)=>a.date.localeCompare(b.date))){
+    const m=amazonMatch(t.amt,t.date,orders,used);if(!m)continue;m.keys.forEach(k=>used.add(k));
+    const full=m.names.join(' '),nm=m.names[0].replace(/[（）()]/g,' ').replace(/\s+/g,' ').trim();
+    t.memo=t.memo.replace('Amazon（',`Amazon：${nm.slice(0,40).trim()}${m.names.length>1?` ほか${m.names.length-1}点`:''}（`);
+    const k=AMAZON_CATS.find(x=>x[0].test(full));if(k&&t.cat==='その他支出'&&catsOf('支出').includes(k[1])){t.cat=k[1];t.sub=k[2]}
+    n++;await updateRow('tx',t)}
+  if(n)D.settings.amazonUsed=JSON.stringify([...used].slice(-300));return n}
 let debitBusy=false;
 async function debitSync(manual){
   if(debitBusy)return;const say=(m,bad)=>{store.set('debitLast',{at:Date.now(),msg:m,bad:!!bad});if(manual)openDlg(`<h3>ゆうちょ・Kyashの取り込み</h3><p style="margin:0;white-space:pre-line">${esc(m)}</p><div class="foot"><button class="btn" value="cancel">閉じる</button></div>`,()=>{});else if(bad)toast('自動取り込み：'+m)};
@@ -778,10 +800,12 @@ async function debitSync(manual){
     if(!j.ok){say(j.error||'取得できませんでした',true);return}
     const k=j.kyash||{};const {add,linked,skip,topup}=debitImport([...(j.items||[]),...(k.items||[]).map(i=>({...i,src:'kyash'}))]);
     if(add.length){D.tx.push(...add);await appendRows('tx',add)}
+    const named=await amazonLabel(j.amazon);
     D.settings.debitSkip=JSON.stringify(skip);D.settings.debitLastAt=String(started);await saveSettingsSheet();
     if(dlg.open&&!manual){}else render();
     let m=add.length?`${add.length}件（${yen(add.reduce((a,t)=>a+t.amt,0))}）を記録しました`:'新しい支払いはありませんでした';
     if(linked)m+=`\n${linked}件は、同じ金額の記録や固定費がすでにあるので足していません`;
+    if(named)m+=`\nAmazonの${named}件に商品名を付けました`;
     if(topup)m+=`\n${topup}件は、ゆうちょからKyashへの入金なので足していません`;
     if(add.length&&!manual)toast('自動取り込み '+m.split('\n')[0]);
     const n=[];if((j.noAmount||[]).length)n.push('金額の書かれていない利用：'+j.noAmount.join('、'));if((j.adjusted||[]).length)n.push('差額調整など：'+j.adjusted.join('、'));
