@@ -230,7 +230,8 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 <script>
 {
 /* ========== 基本設定 ========== */
-const DEFAULT_SID='1_6zmLvtzeOveyWu559dUBrvzi6fokwWX2z3UkPZnW-Q';
+const OLD_SID='1_6zmLvtzeOveyWu559dUBrvzi6fokwWX2z3UkPZnW-Q'; /* 使っていない旧シート */
+const DEFAULT_SID='1SLTUuoApriz2C7UcNhwb5kzkaOl_shESHFS6cuk1Pmk';
 const DEFAULT_HASH='57cdecfc2f68e20ed03677471b6d370abfc6072343346e0b89651ea9c2ea937e';
 const SV='Google Sheets';
 const DEFAULT_GAS='https://script.google.com/macros/s/AKfycby7yxoG8WI1AxVQ63cFphWl6z8g6nGxI2on2oZths2Xu9pfKCIE32oEhcOIe-wmUnk43w/exec';
@@ -280,6 +281,7 @@ async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncod
 let D={tx:[],fx:[],fam:[],cats:[],budget:[],goals:[],settings:{},ev:[]};
 let P=Object.assign({theme:'',accent:'#ffd84a',bg:'plain',font:'Noto Sans JP',fs:16,radius:14,title:'わが家の収支ノート',shareUrl:'',lockMin:30,sid:DEFAULT_SID,gasUrl:DEFAULT_GAS,gasKey:''},store.get('prefs',{}));
 if(!P.gasUrl)P.gasUrl=DEFAULT_GAS;
+if(!P.sid||P.sid===OLD_SID)P.sid=DEFAULT_SID;
 let S={view:'home',month:THISM(),fam:'all',year:new Date().getFullYear(),day:TODAY(),q:'',ft:'',fc:'',fp:''};
 let mcp=null, online=false, dl=null;
 const hasBE=()=>!!mcp||!!P.gasUrl;
@@ -376,8 +378,11 @@ function updateRow(key,obj){const i=D[key].indexOf(obj);if(i<0)return;const r=i+
 function rewrite(key,oldLen){const rows=D[key].map(o=>toRow(key,o));const n=Math.max(oldLen,rows.length);const w=SHEETS[key].cols.length;while(rows.length<n)rows.push(Array(w).fill(''));
   if(!n)return Promise.resolve();return write(()=>call('update_values',{range:`${SHEETS[key].name}!A2:${SHEETS[key].last}${n+1}`,values:rows}))}
 function saveSettingsSheet(){const s=D.settings;['theme','accent','bg','font','fs','radius','title','shareUrl','lockMin'].forEach(k=>s[k]=k==='theme'?(P.theme||'auto'):String(P[k]));
-  const old=Object.keys(s).length+5;const rows=Object.entries(s).map(([k,v])=>[k,String(v)]);while(rows.length<old)rows.push(['','']);
-  store.set('cache',D);return write(()=>call('update_values',{range:`設定!A2:B${rows.length+1}`,values:rows}))}
+  store.set('cache',D);return write(async()=>{
+    /* ほかの端末で増えた設定を消さないよう、シートにだけある項目は残す */
+    const cur=findValues(await call('get_values',{range:'設定!A2:B'}))||[];cur.forEach(r=>{if(r&&r[0]&&!(r[0] in s))s[r[0]]=String(r[1]??'')});
+    const rows=Object.entries(s).map(([k,v])=>[k,String(v)]);while(rows.length<Math.max(cur.length,rows.length))rows.push(['','']);for(let i=0;i<5;i++)rows.push(['','']);
+    store.set('cache',D);return call('update_values',{range:`設定!A2:B${rows.length+1}`,values:rows})})}
 async function pushAll(){
   if(!hasBE()){toast('スプレッドシートの接続先（GASのURL）を設定してください');return}
   setStatus('warn','全件書き込み中…');
@@ -724,7 +729,9 @@ const debitSkip=()=>jsonOr(D.settings.debitSkip,{});
 const debitRules=()=>jsonOr(D.settings.debitRules,{});
 const isDebit=t=>/^Y\d{8}-\d+$/.test(t.id||'');
 const debitStoreOf=memo=>(/（([^（）]+) \d{1,2}:\d{2}）/.exec(memo||'')||/^([^（）]+) \d{1,2}:\d{2}$/.exec(memo||'')||[])[1]||'';
-function debitConf(){const s=D.settings;return{url:s.debitUrl||DEBIT_GAS,key:s.debitKey||'',since:s.debitSince||THISM()+'-01',auto:s.debitAuto!=='FALSE',fam:famName(s.debitFam)?s.debitFam:''}}
+/* 記録する家族。未設定なら、これまでのゆうちょの記録でいちばん多い家族に合わせる（'-' は指定なし） */
+function debitFam(){const v=D.settings.debitFam||'';if(v==='-')return '';if(famName(v))return v;const g={};D.tx.forEach(t=>{if(isDebit(t)&&famName(t.fam))g[t.fam]=(g[t.fam]||0)+1});return(Object.entries(g).sort((a,b)=>b[1]-a[1])[0]||[''])[0]}
+function debitConf(){const s=D.settings;return{url:s.debitUrl||DEBIT_GAS,key:s.debitKey||'',since:s.debitSince||THISM()+'-01',auto:s.debitAuto!=='FALSE',fam:debitFam()}}
 function debitClassify(shop){
   const hit=DEBIT_RULES.find(r=>r[0].test(shop));const l=debitRules()[shop.toUpperCase()];
   let cat=l?l[0]:hit?hit[1]:'その他支出',sub=l?l[1]:hit?hit[2]:'雑費';
@@ -904,7 +911,7 @@ document.addEventListener('click',async e=>{
     if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u)){toast('URLは https://script.google.com/macros/s/…/exec の形で入れてください');return}
     if(!k){toast('合言葉を入れてください');return}
     if(!online){toast('先にスプレッドシートへ接続してください');return}
-    Object.assign(D.settings,{debitUrl:u===DEBIT_GAS?'':u,debitKey:k,debitSince:$('#dSince').value||THISM()+'-01',debitAuto:$('#dAuto').checked?'TRUE':'FALSE',debitFam:$('#dFam').value});
+    Object.assign(D.settings,{debitUrl:u===DEBIT_GAS?'':u,debitKey:k,debitSince:$('#dSince').value||THISM()+'-01',debitAuto:$('#dAuto').checked?'TRUE':'FALSE',debitFam:$('#dFam').value||'-'});
     await saveSettingsSheet();debitSync(true)}
   if(a==='applyfx'){if(!online&&hasBE()){toast('スプレッドシートに接続してから反映してください');return}const n=await applyRecurring(S.month);if(!n)toast(S.month>THISM()?'未来の月には反映しません':'反映する固定費はありません（反映済み）');render()}
   if(a==='gastest'){P.gasUrl=($('#sGas')?.value||'').trim();P.gasKey=($('#sKey')?.value||'').trim();store.set('prefs',P);mcp=null;if(!P.gasUrl){toast('URLを入力してください');return}
