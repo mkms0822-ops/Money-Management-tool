@@ -235,7 +235,7 @@ const DEFAULT_SID='1SLTUuoApriz2C7UcNhwb5kzkaOl_shESHFS6cuk1Pmk';
 const DEFAULT_HASH='57cdecfc2f68e20ed03677471b6d370abfc6072343346e0b89651ea9c2ea937e';
 const SV='Google Sheets';
 const DEFAULT_GAS='https://script.google.com/macros/s/AKfycby7yxoG8WI1AxVQ63cFphWl6z8g6nGxI2on2oZths2Xu9pfKCIE32oEhcOIe-wmUnk43w/exec';
-const PAYS=['現金','クレジットカード','ゆうちょデビット','口座振替','銀行振込','電子マネー','QR決済','その他'];
+const PAYS=['現金','クレジットカード','ゆうちょデビット','Kyash','口座振替','銀行振込','電子マネー','QR決済','その他'];
 const ACCENTS=['#ffd84a','#7cd3a8','#8ec5ff','#ffb3c7','#c9b6ff','#ffa95e','#e5e7eb','#101418'];
 const FAMCOLORS=['#2f6fde','#e0457b','#13a36e','#e08a00','#7a4fd6','#00a3b4','#8a6d3b','#d0453a'];
 const FONTS={"Noto Sans JP":"Noto+Sans+JP:wght@400;500;700","M PLUS Rounded 1c":"M+PLUS+Rounded+1c:wght@400;500;700;800","Zen Maru Gothic":"Zen+Maru+Gothic:wght@400;500;700","BIZ UDPGothic":"BIZ+UDPGothic:wght@400;700","Zen Kaku Gothic New":"Zen+Kaku+Gothic+New:wght@400;500;700","Kosugi Maru":"Kosugi+Maru","Noto Serif JP":"Noto+Serif+JP:wght@400;600;700","Shippori Mincho":"Shippori+Mincho:wght@400;600;700","Klee One":"Klee+One:wght@400;600"};
@@ -465,7 +465,7 @@ function vHome(){
   <div class="card" style="margin-top:16px"><div class="sec-h"><h2>日ごとの支出</h2><span class="note">最大 ${yen(dmax===1?0:dmax)}</span></div>
     <div class="days">${daily.map((v,k)=>`<div class="${v===0?'zero':''} ${isCur&&k+1===td?'today':''}" style="height:${v?Math.max(3,v/dmax*100):1}%" title="${k+1}日 ${yen(v)}"></div>`).join('')}</div>
     <div class="dayax"><span>1日</span><span>${Math.ceil(n/2)}日</span><span>${n}日</span></div></div>
-  <div class="card" style="margin-top:16px"><div class="sec-h"><h2>最近の記録</h2><div class="toolbar"><button class="btn ghost sm" data-act="debitsync">ゆうちょを取り込む</button><button class="btn ghost sm" data-view="list">明細をすべて見る</button></div></div>${txTable(recent)}</div>`}
+  <div class="card" style="margin-top:16px"><div class="sec-h"><h2>最近の記録</h2><div class="toolbar"><button class="btn ghost sm" data-act="debitsync">ゆうちょ・Kyashを取り込む</button><button class="btn ghost sm" data-view="list">明細をすべて見る</button></div></div>${txTable(recent)}</div>`}
 
 function txTable(list,withTotal){
   if(!list.length)return '<div class="empty">記録がありません。右下の「＋ 記録する」から追加できます。</div>';
@@ -684,7 +684,7 @@ function wireEntry(t){
   body.querySelectorAll('[data-ty]').forEach(b=>b.onclick=()=>{type=b.dataset.ty;body.querySelectorAll('[data-ty]').forEach(x=>x.setAttribute('aria-pressed',x===b));t.cat='';fillCat();if(type==='収入')$('#ePay').value='銀行振込'});
   $('#eCat').onchange=async()=>{if($('#eCat').value==='__new'){const n=await ask('新しい大項目の名前');if(n){D.cats.push({type,cat:n,sub:''});saveCats();t.cat=n}fillCat();return}fillSub()};
   $('#eSub').onchange=async()=>{if($('#eSub').value==='__new'){const n=await ask('「'+$('#eCat').value+'」に追加する小項目');const c=$('#eCat').value;if(n){D.cats.push({type,cat:c,sub:n});saveCats();t.sub=n}fillSub()}};
-  $('#ePay').addEventListener('change',()=>{if(!t.id&&$('#ePay').value===DEBIT_PAY&&!$('#eFam').value)$('#eFam').value=debitConf().fam});
+  $('#ePay').addEventListener('change',()=>{if(!t.id&&[DEBIT_PAY,KYASH_PAY].includes($('#ePay').value)&&!$('#eFam').value)$('#eFam').value=debitConf().fam});
   fillCat();setTimeout(()=>$('#eAmt').focus(),30);
   return ()=>type}
 function readEntry(getType){const amt=num($('#eAmt').value);if(!amt){toast('金額を入力してください');return null}
@@ -727,7 +727,9 @@ const jsonOr=(s,d)=>{try{return JSON.parse(s)||d}catch(e){return d}};
 /* 取り込み済み・削除済みの控え {支払いID:1 または 結びつけた記録のID}。スプレッドシートの設定に置き、全端末で共有する */
 const debitSkip=()=>jsonOr(D.settings.debitSkip,{});
 const debitRules=()=>jsonOr(D.settings.debitRules,{});
-const isDebit=t=>/^Y\d{8}-\d+$/.test(t.id||'');
+const KYASH_PAY='Kyash';
+const isDebit=t=>/^[YK]\d{8}-\d+$/.test(t.id||'');
+const hasKyash=()=>D.tx.some(t=>/^K\d{8}-/.test(t.id||''));
 const debitStoreOf=memo=>(/（([^（）]+) \d{1,2}:\d{2}）/.exec(memo||'')||/^([^（）]+) \d{1,2}:\d{2}$/.exec(memo||'')||[])[1]||'';
 /* 記録する家族。未設定なら、これまでのゆうちょの記録でいちばん多い家族に合わせる（'-' は指定なし） */
 function debitFam(){const v=D.settings.debitFam||'';if(v==='-')return '';if(famName(v))return v;const g={};D.tx.forEach(t=>{if(isDebit(t)&&famName(t.fam))g[t.fam]=(g[t.fam]||0)+1});return(Object.entries(g).sort((a,b)=>b[1]-a[1])[0]||[''])[0]}
@@ -744,42 +746,48 @@ function debitLearn(oldMemo,t){const shop=debitStoreOf(oldMemo);if(!isDebit(t)||
 /* 削除した支払いが次の取り込みで戻らないように控える */
 function debitForget(t,on){if(!isDebit(t))return;const k=debitSkip();if(on)k[t.id]=1;else delete k[t.id];D.settings.debitSkip=JSON.stringify(k);saveSettingsSheet()}
 function debitImport(items){
+  const kyashOn=hasKyash()||items.some(i=>i.src==='kyash');let topup=0;
   const have=new Set(D.tx.map(t=>t.id)),skip=debitSkip(),used=new Set(Object.values(skip));const add=[];let linked=0;
   for(const it of items){
     if(!/^\d{4}-\d{2}-\d{2}$/.test(it.date)||!(it.amount>0)||!/^\d+$/.test(it.approval))continue;
-    const id='Y'+it.date.replace(/-/g,'')+'-'+it.approval;if(have.has(id)||skip[id])continue;have.add(id);
-    const shop=String(it.store||'').replace(/[（）]/g,' ').replace(/\s+/g,' ').trim().slice(0,50)||'店舗名なし';
+    const ky=it.src==='kyash';const id=(ky?'K':'Y')+it.date.replace(/-/g,'')+'-'+it.approval;if(have.has(id)||skip[id])continue;have.add(id);
+    const shop=String(it.store||'').replace(/[（）]/g,' ').replace(/\s+/g,' ').trim().slice(0,50)||(ky?'Kyash':'店舗名なし');
+    /* ゆうちょデビットからKyashへの入金は、Kyashの支払いと二重になるので数えない */
+    if(!ky&&kyashOn&&/KYASH/i.test(shop)){skip[id]=1;topup++;continue}
     /* 手入力の同じ日・同じ金額、または固定費の自動分で同じ月・同じ金額があれば、二重に足さない */
     const m=D.tx.find(t=>t.type==='支出'&&t.amt===it.amount&&!isDebit(t)&&!used.has(t.id)&&(t.date===it.date||(t.fid&&t.date.slice(0,7)===it.date.slice(0,7))));
     if(m){used.add(m.id);skip[id]=m.id;linked++;continue}
     const c=debitClassify(shop),hm=String(it.time||'').slice(0,5);
-    add.push({id,date:it.date,type:'支出',cat:c.cat,sub:c.sub,amt:it.amount,fam:c.fam,pay:DEBIT_PAY,memo:c.label===shop?`${shop} ${hm}`:`${c.label}（${shop} ${hm}）`,fid:'',ts:new Date().toLocaleString('ja-JP'),photo:''})}
-  return{add,linked,skip}}
+    add.push({id,date:it.date,type:'支出',cat:c.cat,sub:c.sub,amt:it.amount,fam:c.fam,pay:ky?KYASH_PAY:DEBIT_PAY,memo:c.label===shop?`${shop} ${hm}`:`${c.label}（${shop} ${hm}）`,fid:'',ts:new Date().toLocaleString('ja-JP'),photo:''})}
+  return{add,linked,skip,topup}}
 let debitBusy=false;
 async function debitSync(manual){
-  if(debitBusy)return;const say=(m,bad)=>{store.set('debitLast',{at:Date.now(),msg:m,bad:!!bad});if(manual)openDlg(`<h3>ゆうちょデビット</h3><p style="margin:0;white-space:pre-line">${esc(m)}</p><div class="foot"><button class="btn" value="cancel">閉じる</button></div>`,()=>{});else if(bad)toast('ゆうちょデビット：'+m)};
+  if(debitBusy)return;const say=(m,bad)=>{store.set('debitLast',{at:Date.now(),msg:m,bad:!!bad});if(manual)openDlg(`<h3>ゆうちょ・Kyashの取り込み</h3><p style="margin:0;white-space:pre-line">${esc(m)}</p><div class="foot"><button class="btn" value="cancel">閉じる</button></div>`,()=>{});else if(bad)toast('自動取り込み：'+m)};
   if(!hasBE()||(P.gasUrl&&!P.gasKey&&!mcp)){if(manual)say('先に、設定の「データとスプレッドシート」でAPIキーを入れて接続してください。',true);return}
   debitBusy=true;
   try{
     await wq;
     try{if(manual||!online||Date.now()-debitSync.fresh>60000){await loadAll();render()}}catch(e){lastErr=e;online=false;setStatus('err','未同期');render();say(errText(e),true);return}
-    const c=debitConf();if(!c.key){if(manual)say('設定の「ゆうちょデビット」に合言葉を入れてください。',true);return}
-    setStatus('warn','ゆうちょを確認中…');
+    const c=debitConf();if(!c.key){if(manual)say('設定の「ゆうちょデビット・Kyash」に合言葉を入れてください。',true);return}
+    setStatus('warn','支払いを確認中…');
     /* 遅れて届くメールも拾えるよう、自動のときは前回の7日前から調べる */
     let since=new Date(c.since+'T00:00:00+09:00').getTime();const last=num(D.settings.debitLastAt);if(!manual&&last)since=Math.max(since,last-7*864e5);
     const started=Date.now();let j;
     try{const r=await fetch(c.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({key:c.key,since}),redirect:'follow'});j=await r.json()}
     catch(e){say('ゆうちょ用のGASにつながりません。URLと、アクセス権が「全員」かを確かめてください。',true);return}
     if(!j.ok){say(j.error||'取得できませんでした',true);return}
-    const {add,linked,skip}=debitImport(j.items||[]);
+    const k=j.kyash||{};const {add,linked,skip,topup}=debitImport([...(j.items||[]),...(k.items||[]).map(i=>({...i,src:'kyash'}))]);
     if(add.length){D.tx.push(...add);await appendRows('tx',add)}
     D.settings.debitSkip=JSON.stringify(skip);D.settings.debitLastAt=String(started);await saveSettingsSheet();
     if(dlg.open&&!manual){}else render();
     let m=add.length?`${add.length}件（${yen(add.reduce((a,t)=>a+t.amt,0))}）を記録しました`:'新しい支払いはありませんでした';
     if(linked)m+=`\n${linked}件は、同じ金額の記録や固定費がすでにあるので足していません`;
-    if(add.length&&!manual)toast('ゆうちょデビット '+m.split('\n')[0]);
+    if(topup)m+=`\n${topup}件は、ゆうちょからKyashへの入金なので足していません`;
+    if(add.length&&!manual)toast('自動取り込み '+m.split('\n')[0]);
     const n=[];if((j.noAmount||[]).length)n.push('金額の書かれていない利用：'+j.noAmount.join('、'));if((j.adjusted||[]).length)n.push('差額調整など：'+j.adjusted.join('、'));
     if(n.length)m+='\n\n'+n.join('\n')+'\n会員WEBの利用明細で金額を確かめて、手で記録してください。';
+    if((k.unread||[]).length)m+='\n\n読み取れなかったKyashの通知：\n'+k.unread.join('\n');
+    if(k.last)m+='\n\nKyashの通知を最後に受け取った時刻：'+new Date(k.last).toLocaleString('ja-JP');
     say(m)
   }finally{debitBusy=false;if(online&&/確認中/.test($('#status').textContent))setStatus('ok','スプレッドシート同期済み')}}
 debitSync.fresh=0;
@@ -791,12 +799,12 @@ document.addEventListener('visibilitychange',()=>{
   if(document.hidden||!online||$('#app').hidden||dlg.open||S.view==='settings'||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
   if(Date.now()-num(D.settings.debitLastAt)>10*60000)debitAuto()});
 function debitCard(){const c=debitConf(),l=store.get('debitLast',null);
-  return `<div class="card" id="debitCard"><h3 style="margin-bottom:12px">ゆうちょデビットの自動取り込み</h3><div class="form">
-   <p class="full note" style="margin:0">Gmailに届く「ご利用のお知らせ」から、日付・お店・金額を明細に入れます。</p>
+  return `<div class="card" id="debitCard"><h3 style="margin-bottom:12px">ゆうちょデビット・Kyashの自動取り込み</h3><div class="form">
+   <p class="full note" style="margin:0">Gmailに届く「ご利用のお知らせ」と、スマホから送られたKyashの通知から、日付・お店・金額を明細に入れます。</p>
    <div class="field"><label for="dKey">合言葉（setupで表示された文字）</label><input id="dKey" type="password" autocomplete="off" value="${esc(c.key)}"></div>
    <div class="field"><label for="dSince">この日から取り込む</label><input id="dSince" type="date" value="${esc(normDate(c.since))}"></div>
    <div class="field full"><label for="dFam">だれの支払いとして記録するか</label><select id="dFam">${famOpts(c.fam)}</select></div>
-   <div class="field full"><label for="dUrl">ゆうちょ用GASのURL</label><input id="dUrl" value="${esc(c.url)}"></div>
+   <div class="field full"><label for="dUrl">取り込み用GASのURL</label><input id="dUrl" value="${esc(c.url)}"></div>
    <label class="full" style="display:flex;gap:10px;align-items:center;font-weight:700"><input type="checkbox" id="dAuto" style="width:22px;height:22px" ${c.auto?'checked':''}> 開いたときに自動で取り込む</label>
    <div class="full toolbar"><button class="btn sm" data-act="debitsave">保存して取り込む</button></div>
    ${l?`<div class="full note" style="white-space:pre-line">前回（${esc(new Date(l.at).toLocaleString('ja-JP'))}）：${esc(l.msg)}</div>`:''}</div></div>`}
@@ -856,7 +864,7 @@ async function makePdf(){
 
 /* ========== メニュー ========== */
 function openDrawer(){$('#drawerPanel').innerHTML=`<b style="padding:4px 12px 8px;font-size:1.1rem">メニュー</b>${VIEWS.map(([k,l])=>`<button data-view="${k}">${l}</button>`).join('')}<hr>
- <button data-act="new">＋ 収支を記録</button><button data-act="addfx">＋ 固定費・サブスクを登録</button><button data-act="debitsync">ゆうちょデビットを取り込む</button><button data-act="reload">スプレッドシートから再読み込み</button>
+ <button data-act="new">＋ 収支を記録</button><button data-act="addfx">＋ 固定費・サブスクを登録</button><button data-act="debitsync">ゆうちょ・Kyashを取り込む</button><button data-act="reload">スプレッドシートから再読み込み</button>
  <a href="https://docs.google.com/spreadsheets/d/${esc(P.sid)}/edit" target="_blank" rel="noopener">スプレッドシートを開く</a><a href="schedule/">スケジュール帳を開く</a><a href="quick/">クイック入力ツールを開く</a><hr><button data-act="lock">ロックする（ログアウト）</button>`;$('#drawer').classList.add('open');$('#bMenu').setAttribute('aria-expanded','true')}
 function closeDrawer(){$('#drawer').classList.remove('open');$('#bMenu').setAttribute('aria-expanded','false')}
 
