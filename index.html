@@ -710,19 +710,19 @@ function openFx(f={}){
 const DEBIT_GAS='https://script.google.com/macros/s/AKfycbwyFcBtoe6M77A49Ph46HeWSzH0BNA-f-1z035NY2q9sACYlDlt3ga3D3DzaXrlZmdPZQ/exec';
 const DEBIT_PAY='ゆうちょデビット';
 const DEBIT_RULES=[
-  [/SEVEN-?ELEVEN/i,'食費','食料品','セブンイレブン'],[/FAMILY ?MART/i,'食費','食料品','ファミリーマート'],[/LAWSON/i,'食費','食料品','ローソン'],
-  [/HEIWADO/i,'食費','食料品','平和堂'],[/SEIJO ?ISHII/i,'食費','食料品','成城石井'],
-  [/MCDELIVERY/i,'食費','外食','マックデリバリー'],[/MCDONALD/i,'食費','外食','マクドナルド'],[/KENTUCKY|\bKFC\b/i,'食費','外食','ケンタッキー'],
-  [/MISUTA-?DO-?NATSU|MISTER ?DONUT/i,'食費','カフェ・軽食','ミスタードーナツ'],[/STARBUCKS/i,'食費','カフェ・軽食','スターバックス'],[/\bCAFE\b/i,'食費','カフェ・軽食',''],
+  [/SEVEN-?ELEVEN|セブン.?イレブン/i,'食費','食料品','セブンイレブン'],[/FAMILY ?MART|ファミリーマート/i,'食費','食料品','ファミリーマート'],[/LAWSON|ローソン/i,'食費','食料品','ローソン'],
+  [/HEIWADO|平和堂/i,'食費','食料品','平和堂'],[/SATOUGURU|さとうグループ|フレッシュバザール/i,'食費','食料品','フレッシュバザール'],[/SEIJO ?ISHII|成城石井/i,'食費','食料品','成城石井'],
+  [/MCDELIVERY/i,'食費','外食','マックデリバリー'],[/MCDONALD|マクドナルド/i,'食費','外食','マクドナルド'],[/KENTUCKY|\bKFC\b|ケンタッキー/i,'食費','外食','ケンタッキー'],
+  [/MISUTA-?DO-?NATSU|MISTER ?DONUT|ミスタードーナツ/i,'食費','カフェ・軽食','ミスタードーナツ'],[/STARBUCKS|スターバックス/i,'食費','カフェ・軽食','スターバックス'],[/\bCAFE\b/i,'食費','カフェ・軽食',''],
   [/UDON|RAMEN|SUSHI|DINING|RESTAURANT/i,'食費','外食',''],
-  [/KANSAI ?DENRYOKU/i,'光熱費','電気','関西電力'],[/OSAKA ?GAS/i,'光熱費','ガス','大阪ガス'],
-  [/ICOCA/i,'交通費','電車・バス','モバイルICOCA'],[/TIMES ?PARKING/i,'交通費','駐車場','タイムズ駐車場'],[/ENEOS|IDEMITSU|COSMO ?OIL/i,'交通費','ガソリン',''],
+  [/KANSAI ?DENRYOKU|関西電力/i,'光熱費','電気','関西電力'],[/OSAKA ?GAS/i,'光熱費','ガス','大阪ガス'],
+  [/ICOCA/i,'交通費','電車・バス','モバイルICOCA'],[/TIMES ?CAR/i,'交通費','','タイムズカー'],[/TIMES ?PARKING/i,'交通費','駐車場','タイムズ駐車場'],[/ENEOS|IDEMITSU|COSMO ?OIL/i,'交通費','ガソリン',''],
   [/ANTHROPIC|CLAUDE/i,'サブスク','AIサービス','Claude'],[/OPENAI|CHATGPT/i,'サブスク','AIサービス','ChatGPT'],
   [/CANVA/i,'サブスク','クラウド・ソフト','Canva'],[/X DEVELOPER/i,'サブスク','クラウド・ソフト','X開発者プラットフォーム'],
   [/NETFLIX/i,'サブスク','動画配信','Netflix'],[/SPOTIFY/i,'サブスク','音楽配信','Spotify'],
-  [/^GOOGLE\*X\b/i,'サブスク','その他サブスク','X'],[/GOOGLE ?PLAY/i,'サブスク','その他サブスク','Google Play'],
-  [/SERIA/i,'日用品','消耗品','セリア'],[/DAISO/i,'日用品','消耗品','ダイソー'],[/KOHNAN/i,'日用品','家具・雑貨','コーナン'],[/EDION/i,'日用品','家具・雑貨','エディオン'],
-  [/AMAZON/i,'その他支出','雑費','Amazon'],[/AEON ?MALL/i,'その他支出','雑費','イオンモール'],[/METAPAY/i,'その他支出','雑費','Meta Pay']];
+  [/GOOGLE ?ONE/i,'サブスク','クラウド・ソフト','Google One'],[/^GOOGLE\*X\b/i,'サブスク','その他サブスク','X'],[/GOOGLE ?PLAY/i,'サブスク','その他サブスク','Google Play'],
+  [/SERIA|セリア/i,'日用品','消耗品','セリア'],[/DAISO|ダイソー/i,'日用品','消耗品','ダイソー'],[/KOHNAN|コーナン/i,'日用品','家具・雑貨','コーナン'],[/EDION|エディオン/i,'日用品','家具・雑貨','エディオン'],
+  [/AMAZON/i,'その他支出','雑費','Amazon'],[/AEON ?MALL|イオンモール/i,'その他支出','雑費','イオンモール'],[/METAPAY/i,'その他支出','雑費','Meta Pay']];
 const jsonOr=(s,d)=>{try{return JSON.parse(s)||d}catch(e){return d}};
 /* 取り込み済み・削除済みの控え {支払いID:1 または 結びつけた記録のID}。スプレッドシートの設定に置き、全端末で共有する */
 const debitSkip=()=>jsonOr(D.settings.debitSkip,{});
@@ -751,7 +751,7 @@ function debitImport(items){
   for(const it of items){
     if(!/^\d{4}-\d{2}-\d{2}$/.test(it.date)||!(it.amount>0)||!/^\d+$/.test(it.approval))continue;
     const ky=it.src==='kyash';const id=(ky?'K':'Y')+it.date.replace(/-/g,'')+'-'+it.approval;if(have.has(id)||skip[id])continue;have.add(id);
-    const shop=String(it.store||'').replace(/[（）]/g,' ').replace(/\s+/g,' ').trim().slice(0,50)||(ky?'Kyash':'店舗名なし');
+    const shop=String(it.store||'').normalize('NFKC').replace(/[（）]/g,' ').replace(/\s+/g,' ').trim().slice(0,50)||(ky?'Kyash':'店舗名なし');
     /* ゆうちょデビットからKyashへの入金は、Kyashの支払いと二重になるので数えない */
     if(!ky&&kyashOn&&/KYASH/i.test(shop)){skip[id]=1;topup++;continue}
     /* 手入力の同じ日・同じ金額、または固定費の自動分で同じ月・同じ金額があれば、二重に足さない */
